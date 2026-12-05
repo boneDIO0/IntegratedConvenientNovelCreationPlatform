@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { Prisma } from '@prisma/client';
 import prisma from '@/lib/prisma';
 import { verifyProjectAccess } from '@/lib/auth-utils';
 
@@ -20,13 +21,16 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "無權限讀取來源作品" }, { status: 403 });
     }
 
-    // 撈取來源作品的世界觀設定與設定集
-    const sourceProject = await prisma.project.findUnique({
-      where: { id: sourceProjectId },
+    // 撈取來源作品未刪除的世界觀設定與設定集
+    const sourceProject = await prisma.project.findFirst({
+      where: { id: sourceProjectId, deletedAt: null },
       include: {
         categories: {
+          where: { deletedAt: null },
           include: {
-            entities: true 
+            entities: {
+              where: { deletedAt: null }
+            }
           }
         }
       }
@@ -67,14 +71,23 @@ export async function POST(request: Request) {
         });
 
         const entitiesDataToInsert = srcCat.entities.map(srcEntity => {
+          const rawContent =
+            srcEntity.content && typeof srcEntity.content === 'object'
+              ? { ...(srcEntity.content as Record<string, unknown>) }
+              : {};
+          delete rawContent.versions;
+          delete rawContent.updatedAt;
+          delete rawContent.createdAt;
+          delete rawContent.deletedAt;
+
           const cleanContent = {
-            ...(srcEntity.content as object || {}),
+            ...rawContent,
             versions: [
               {
                 timestamp: currentTimestamp,
                 name: "從其他作品匯入",
                 authorName: "系統精靈",
-                content: srcEntity.content
+                content: rawContent
               }
             ]
           };
@@ -83,7 +96,7 @@ export async function POST(request: Request) {
             title: srcEntity.title,
             categoryId: newCategory.id, 
             projectId: targetProjectId,
-            content: cleanContent,
+            content: cleanContent as Prisma.InputJsonValue,
             orderIndex: srcEntity.orderIndex
           };
         });

@@ -83,6 +83,7 @@ export default function NovelSetting({
       onClose()
     } catch (error) {
       console.error(error)
+      alert(error instanceof Error ? error.message : "儲存作品設定失敗，請稍後再試")
     } finally {
       setIsSubmitting(false)
     }

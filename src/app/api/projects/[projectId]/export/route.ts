@@ -9,6 +9,15 @@ import Underline from '@tiptap/extension-underline';
 import ExportMathNode from '@/lib/ExportMathNode'; 
 import HTMLtoDOCX from 'html-to-docx';
 
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ projectId: string }> } // 注意這裡參數名稱要對應資料夾名稱 [projectId]
@@ -39,8 +48,8 @@ export async function GET(
 
     if (!project) return NextResponse.json({ error: "找不到專案" }, { status: 404 });
 
-    // 組合所有章節
-    let fullHtml = `<h1>${project.title}</h1><br/>`;
+    // 組合所有章節（標題先做 HTML 跳脫，避免含 < > & 字元破壞 DOCX 結構）
+    let fullHtml = `<h1>${escapeHtml(project.title)}</h1><br/>`;
     let fullText = `${project.title}\n\n`;
 
     project.chapters.forEach((chapter: any) => {
@@ -68,7 +77,7 @@ export async function GET(
       }
 
       // 組合 HTML (給 DOCX 用)
-      fullHtml += `<h2>${chapter.title}</h2>${chapterHtml}<br/><br/>`;
+      fullHtml += `<h2>${escapeHtml(chapter.title)}</h2>${chapterHtml}<br/><br/>`;
 
       // 組合 TXT
       const plainText = chapterHtml

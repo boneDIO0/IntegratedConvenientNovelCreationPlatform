@@ -35,9 +35,24 @@ export async function GET(
       return NextResponse.json({ error: '您不屬於此專案，無權檢視歷史紀錄' }, { status: 403 });
     }
     
+    // 確認章節隸屬於該專案且未軟刪除（防止跨專案 IDOR）
+    const targetChapter = await prisma.chapter.findFirst({
+      where: {
+        id: chapterId,
+        projectId: projectId,
+        deletedAt: null,
+      },
+      select: { id: true },
+    });
+
+    if (!targetChapter) {
+      return NextResponse.json({ error: '找不到此專案下的目標章節' }, { status: 404 });
+    }
+
     // 撈出該章節的所有歷史快照，按時間倒序（最新的在最上面）
     const checkpoints = await prisma.checkpoint.findMany({
       where: {
+        projectId: projectId,
         targetId: chapterId,
         targetType: {
           equals: 'CHAPTER',

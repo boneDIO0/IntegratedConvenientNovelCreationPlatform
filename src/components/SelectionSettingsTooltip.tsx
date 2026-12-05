@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { SettingItem } from '@/types';
+import { resolveSettingFormType } from '@/lib/setting-types';
 import { Badge } from '@/components/ui/badge';
 
 interface SelectionSettingsTooltipProps {
@@ -228,7 +229,7 @@ export function SelectionSettingsTooltip({
                   <span className="text-xs font-bold text-slate-100 group-hover:text-blue-300 transition-colors truncate">
                     {item.name || item.title}
                   </span>
-                  {getCategoryBadge(item.category)}
+                  {getCategoryBadge(resolveSettingFormType(item))}
                 </div>
                 <span className="text-[10px] text-blue-400 group-hover:translate-x-0.5 transition-transform flex-shrink-0 font-medium">
                   詳情 →

@@ -23,8 +23,8 @@ export default function DynamicForm({
     : {};
 
   const [itemName, setItemName] = useState(item.name || item.title || "");
-  const [customFields, setCustomFields] = useState<{ label: string; value: string }[]>(
-    itemContent.customFields || item.customFields || []
+  const [customFields, setCustomFields] = useState<{ label: string; value: string }[]>(() =>
+    ((itemContent.customFields || item.customFields || []) as { label: string; value: string }[]).map((f) => ({ ...f }))
   );
   const [isSaving, setIsSaving] = useState(false);
 
@@ -34,7 +34,9 @@ export default function DynamicForm({
       : {};
 
     setItemName(item.name || item.title || "");
-    setCustomFields(content.customFields || item.customFields || []);
+    setCustomFields(
+      ((content.customFields || item.customFields || []) as { label: string; value: string }[]).map((f) => ({ ...f }))
+    );
   }, [item]);
 
   const handleAddCustomField = () => {
@@ -48,9 +50,9 @@ export default function DynamicForm({
   };
 
   const handleCustomFieldChange = (index: number, fieldKey: 'label' | 'value', newValue: string) => {
-    const newFields = [...customFields];
-    newFields[index][fieldKey] = newValue;
-    setCustomFields(newFields);
+    setCustomFields(
+      customFields.map((field, i) => (i === index ? { ...field, [fieldKey]: newValue } : field))
+    );
     onDirty?.();
   };
 

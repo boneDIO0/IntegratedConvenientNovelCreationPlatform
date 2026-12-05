@@ -38,7 +38,7 @@ export async function GET(request: Request) {
       deletedAt: null,
       OR: [
         { ownerId: user.id },
-        { members: { some: { userId: user.id } } },
+        { members: { some: { userId: user.id, deletedAt: null } } },
       ],
     }
 
@@ -55,7 +55,7 @@ export async function GET(request: Request) {
         tags: true,
         createdAt: true,
         members: {
-          where: { userId: user.id },
+          where: { userId: user.id, deletedAt: null },
           select: { role: true },
         },
       },
@@ -146,8 +146,14 @@ export async function POST(request: Request) {
       }
     }
 
-    // 若有上傳圖片，則存入 Vercel Blob
-    if (coverFile) {
+    // 若有上傳圖片，驗證格式與大小後存入 Vercel Blob
+    if (coverFile && coverFile.size > 0) {
+      if (!coverFile.type.startsWith('image/')) {
+        return NextResponse.json({ error: '封面僅支援圖片格式' }, { status: 400 })
+      }
+      if (coverFile.size > 5 * 1024 * 1024) {
+        return NextResponse.json({ error: '封面圖片大小不可超過 5MB' }, { status: 400 })
+      }
       const blob = await put(coverFile.name, coverFile, {
         access: 'public',
         addRandomSuffix: true,

@@ -20,14 +20,15 @@ export async function GET(
 
     // 驗證該使用者是否為專案成員
     const access = await verifyProjectAccess(projectId, [PROJECT_ROLES.OWNER, PROJECT_ROLES.EDITOR, PROJECT_ROLES.VIEWER])
-    if (!access) {
-      return NextResponse.json({ error: "無權限查看此專案成員" }, { status: 403 })
+    if (!access.isAuthorized) {
+      return NextResponse.json({ error: access.error || "無權限查看此專案成員" }, { status: access.status || 403 })
     }
 
-    // 從資料庫取得專案成員與其基本資料
+    // 從資料庫取得專案成員與其基本資料（排除已軟刪除成員）
     const projectUsers = await prisma.projectMember.findMany({
       where: {
         projectId: projectId,
+        deletedAt: null,
       },
       include: {
         user: {

@@ -59,11 +59,20 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
     }
 
     let pureFormFields = restData.content && typeof restData.content === 'object' ? restData.content : restData;
-    const { versions: _fieldsIv, formType: _, ...cleanFormFields } = pureFormFields as any;
+    const {
+      versions: _fieldsIv,
+      formType: _,
+      updatedAt: _staleUpdatedAt,
+      createdAt: _staleCreatedAt,
+      deletedAt: _staleDeletedAt,
+      ...cleanFormFields
+    } = pureFormFields as any;
 
+    const resolvedNoteType = category || (pureFormFields as any).formType || (cleanFormFields as any).category || "text_note";
     const finalContent = {
       ...cleanFormFields,
-      formType: category || (pureFormFields as any).formType || "custom"
+      category: resolvedNoteType,
+      formType: resolvedNoteType,
     };
 
     const oldContent = (oldNote.content as any) || {};
@@ -150,7 +159,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
     if (shouldSaveVersion && versionName) {
       const [project, members] = await Promise.all([
         prisma.project.findUnique({ where: { id: oldNote.projectId }, select: { title: true, ownerId: true } }),
-        prisma.projectMember.findMany({ where: { projectId: oldNote.projectId }, select: { userId: true } })
+        prisma.projectMember.findMany({ where: { projectId: oldNote.projectId, deletedAt: null }, select: { userId: true } })
       ]);
 
       const recipientIds = new Set(members.map(m => m.userId));

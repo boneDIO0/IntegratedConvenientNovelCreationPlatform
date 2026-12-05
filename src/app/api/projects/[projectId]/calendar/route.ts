@@ -113,8 +113,8 @@ export async function PUT(request: Request, { params }: RouteParams) {
         return {
           id: era.id || `era-${idx}-${Date.now()}`,
           name: eraName,
-          startYear: typeof era.startYear === 'number' ? era.startYear : -Infinity,
-          endYear: typeof era.endYear === 'number' ? era.endYear : null,
+          startYear: typeof era.startYear === 'number' && Number.isFinite(era.startYear) ? era.startYear : null,
+          endYear: typeof era.endYear === 'number' && Number.isFinite(era.endYear) ? era.endYear : null,
           isRetrograde: !!era.isRetrograde,
           months: Array.isArray(era.months) ? era.months.map((m: any) => ({
             name: m.name?.trim() || "未知之月",

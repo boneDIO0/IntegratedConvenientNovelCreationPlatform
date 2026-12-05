@@ -31,7 +31,7 @@ export async function PATCH(
       return NextResponse.json({ error: "不能修改自己的權限" }, { status: 400 })
     }
 
-    if (!['EDITOR', 'VIEWER'].includes(newRole.toUpperCase())) {
+    if (typeof newRole !== 'string' || !['EDITOR', 'VIEWER'].includes(newRole.toUpperCase())) {
       return NextResponse.json({ error: "無效的權限設定" }, { status: 400 })
     }
 

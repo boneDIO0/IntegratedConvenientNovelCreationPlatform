@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server'
+import { getServerSession } from 'next-auth'
+import { authOptions } from '@/lib/auth/config'
 import prisma from '@/lib/prisma'
 
 export async function GET(
@@ -6,46 +8,63 @@ export async function GET(
   context: { params: Promise<{ id: string }> }
 ) {
   try {
-    // 🌟 記取之前的教訓：確實 await params，並對應資料夾名稱 id
     const { id } = await context.params
 
-    const publicProject = await prisma.project.findFirst({
-      where: {
-        id: id,
-        // 確保這本書不是未公開的草稿，且沒被刪除
-        status: { in: ['SERIALIZING', 'COMPLETED'] },
-        deletedAt: null
-      },
-      include: {
-        // 帶出作者的基本資料
-        owner: {
-          select: { name: true, image: true }
+    const [publicProject, session] = await Promise.all([
+      prisma.project.findFirst({
+        where: {
+          id: id,
+          status: { in: ['SERIALIZING', 'COMPLETED'] },
+          deletedAt: null,
         },
-        // 📍 核心防護區：章節列表必須嚴格過濾
-        chapters: {
-          where: { 
-            status: 'PUBLISHED' // 絕對只抓取已發布的章節
+        select: {
+          id: true,
+          ownerId: true,
+          title: true,
+          description: true,
+          tags: true,
+          status: true,
+          coverUrl: true,
+          viewCount: true,
+          publishedAt: true,
+          createdAt: true,
+          owner: {
+            select: { name: true, image: true },
           },
-          select: {
-            id: true,
-            title: true,
-            publishedAt: true, // 讀者會想知道這章是什麼時候更新的
+          chapters: {
+            where: {
+              status: 'PUBLISHED',
+              deletedAt: null,
+            },
+            select: {
+              id: true,
+              title: true,
+              publishedAt: true,
+              orderIndex: true,
+            },
+            orderBy: [
+              { orderIndex: 'asc' },
+              { createdAt: 'asc' },
+            ],
           },
-          orderBy: {
-            createdAt: 'asc' // 依照創建時間由舊到新排序 (第一章在最上面)
-          }
-        }
-      }
-    })
+        },
+      }),
+      getServerSession(authOptions),
+    ])
 
     if (!publicProject) {
-      return new NextResponse("找不到該部公開作品", { status: 404 })
+      return new NextResponse('找不到該部公開作品', { status: 404 })
     }
 
-    return NextResponse.json(publicProject)
+    const sessionUserId = (session?.user as { id?: string } | undefined)?.id
+    const { ownerId, ...safeProject } = publicProject
 
+    return NextResponse.json({
+      ...safeProject,
+      isOwner: Boolean(sessionUserId && sessionUserId === ownerId),
+    })
   } catch (error) {
-    console.error("Public Project Detail GET Error:", error)
-    return new NextResponse("Internal Server Error", { status: 500 })
+    console.error('Public Project Detail GET Error:', error)
+    return new NextResponse('Internal Server Error', { status: 500 })
   }
 }

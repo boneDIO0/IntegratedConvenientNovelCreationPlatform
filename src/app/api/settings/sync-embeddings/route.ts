@@ -1,21 +1,30 @@
 ﻿import { NextResponse } from 'next/server';
+import crypto from 'crypto';
 import { prisma } from '@/lib/prisma';
 import { generateEmbedding,buildEmbeddingText } from '@/lib/embedding';
 export async function POST(request: Request) {
-  let isValid = false;
-  let data: any = null;
+  const expectedPassword = process.env.PASSWORD;
+  if (!expectedPassword) {
+    return Response.json({ error: '維護密碼尚未設定，已拒絕存取' }, { status: 403 });
+  }
 
-  // 1. 第一個 try...catch：純粹搞定密碼，絕不跟後面混在一起
+  let isValid = false;
+  let data: { password?: unknown } | null = null;
+
+  // 1. 第一個 try...catch：嚴格比對密碼，避免未設環境變數時繞過
   try {
     const cloneRequest = request.clone(); 
     data = await cloneRequest.json();
     
-    if (data && data.password === process.env.PASSWORD) {
-      isValid = true; // 密碼對了，改標籤，不急著 return
+    if (data && typeof data.password === 'string') {
+      const providedBuf = Buffer.from(data.password);
+      const expectedBuf = Buffer.from(expectedPassword);
+      if (providedBuf.length === expectedBuf.length && crypto.timingSafeEqual(providedBuf, expectedBuf)) {
+        isValid = true;
+      }
     }
   } catch (error) {
     console.error("【密碼驗證區】解析 JSON 失敗:", error);
-    // 失敗了也沒關係，isValid 維持 false，會被下面擋住
   }
 
   // 密碼檢查哨：不對就直接送他離開

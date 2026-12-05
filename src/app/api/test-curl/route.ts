@@ -1,31 +1,37 @@
-// src/app/api/test-curl/route.ts
 import { NextResponse } from 'next/server';
+import { getServerSession } from 'next-auth';
+import { authOptions } from '@/lib/auth/config';
 
 export async function GET() {
+  if (process.env.NODE_ENV === 'production') {
+    return NextResponse.json({ error: 'Not Found' }, { status: 404 });
+  }
+
+  const session = await getServerSession(authOptions);
+  if (!session?.user) {
+    return NextResponse.json({ error: '未授權存取' }, { status: 401 });
+  }
+
   const targetUrl = 'https://api-inference.huggingface.co';
-  
+
   try {
-    console.log(`📡 Vercel 正在嘗試連線至: ${targetUrl}`);
-    
-    // 模擬 curl -I 的行為
     const res = await fetch(targetUrl, {
-      method: 'HEAD', // 只抓取 Header，速度快
-      cache: 'no-store'
+      method: 'HEAD',
+      cache: 'no-store',
     });
 
     return NextResponse.json({
       status: '連線成功',
       statusCode: res.status,
       statusText: res.statusText,
-      headers: Object.fromEntries(res.headers.entries())
     });
-
-  } catch (error: any) {
-    // 如果發生 ENOTFOUND，這裡會精準捕獲
-    return NextResponse.json({
-      status: '連線失敗（可能遭遇 DNS 錯誤或防火牆阻擋）',
-      error: error.message,
-      cause: error.cause
-    }, { status: 500 });
+  } catch (error: unknown) {
+    return NextResponse.json(
+      {
+        status: '連線失敗（可能遭遇 DNS 錯誤或防火牆阻擋）',
+        error: error instanceof Error ? error.message : '未知錯誤',
+      },
+      { status: 500 }
+    );
   }
 }

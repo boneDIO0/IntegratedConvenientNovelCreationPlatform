@@ -20,9 +20,9 @@ export async function verifyProjectAccess(projectId: string, allowedRoles: strin
 
   const userId = user.id;
 
-  // 📍 步驟 1：先檢查目前使用者是不是這本小說的「直接建立者 (Owner)」
-  const project = await prisma.project.findUnique({
-    where: { id: projectId },
+  // 📍 步驟 1：先檢查目前使用者是不是這本小說的「直接建立者 (Owner)」，且專案未被軟刪除
+  const project = await prisma.project.findFirst({
+    where: { id: projectId, deletedAt: null },
     select: { ownerId: true }
   });
 
@@ -49,7 +49,7 @@ export async function verifyProjectAccess(projectId: string, allowedRoles: strin
     },
   });
 
-  if (!membership || !membership.role) {
+  if (!membership || membership.deletedAt || !membership.role) {
     return { isAuthorized: false, error: 'Forbidden: 權限不足', status: 403, role: membership?.role };
   }
 

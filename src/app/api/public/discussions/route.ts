@@ -43,7 +43,7 @@ export async function GET(request: Request) {
             name: true, 
             image: true,
             memberships: {
-              where: { projectId: projectId },
+              where: { projectId: projectId, deletedAt: null },
               select: { role: true }
             }
           } 
@@ -104,22 +104,48 @@ export async function POST(request: Request) {
 
     const body = await request.json();
     const channelId = body.channelId || 'explore';
+    const plainText =
+      typeof body.content === 'string'
+        ? body.content.replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim()
+        : '';
 
-    if (!body.content || !body.projectId) {
-      return NextResponse.json({ status: "error", message: "留言失敗：缺少必要資訊" }, { status: 400 });
+    if (!plainText || !body.projectId) {
+      return NextResponse.json({ status: "error", message: "留言失敗：內容不能為空或缺少必要資訊" }, { status: 400 });
     }
 
     if (!channelId.startsWith('explore')) {
       return NextResponse.json({ status: "error", message: "只能在公開頻道留言" }, { status: 403 });
     }
 
-    // 確認專案為公開狀態才能留言
+    // 確認專案為公開且未軟刪除狀態才能留言
     const project = await prisma.project.findFirst({
-      where: { id: body.projectId, status: { in: ['SERIALIZING', 'COMPLETED'] } }
+      where: {
+        id: body.projectId,
+        status: { in: ['SERIALIZING', 'COMPLETED'] },
+        deletedAt: null,
+      },
+      select: { id: true, title: true, ownerId: true },
     });
 
     if (!project) {
-      return NextResponse.json({ status: "error", message: "該作品尚未公開，無法留言" }, { status: 403 });
+      return NextResponse.json({ status: "error", message: "該作品尚未公開或已下架，無法留言" }, { status: 403 });
+    }
+
+    // 驗證 referencedMessageId 必須屬於同一公開專案與公開頻道，杜絕引用內部私密討論
+    let safeReferencedMessageId: string | null = null;
+    if (body.referencedMessageId) {
+      const refMsg = await prisma.projectMessages.findFirst({
+        where: {
+          id: body.referencedMessageId,
+          projectId: body.projectId,
+          channelId: channelId,
+        },
+        select: { id: true },
+      });
+      if (!refMsg) {
+        return NextResponse.json({ status: "error", message: "引用的回覆留言無效" }, { status: 400 });
+      }
+      safeReferencedMessageId = refMsg.id;
     }
 
     const newMessage = await prisma.projectMessages.create({
@@ -128,31 +154,33 @@ export async function POST(request: Request) {
         projectId: body.projectId,
         authorId: session.user.id,
         channelId: channelId,
-        referencedMessageId: body.referencedMessageId || null, 
-        mentions: body.mentions || [],
+        referencedMessageId: safeReferencedMessageId,
+        mentions: [],
       }
     });
 
-    // 發送站內通知給所有的專案成員
+    // 發送站內通知給所有有效的專案成員與擁有者
     const members = await prisma.projectMember.findMany({
-      where: { projectId: body.projectId }
+      where: { projectId: body.projectId, deletedAt: null },
+      select: { userId: true },
     });
 
-    // 過濾掉留言者自己
-    const recipients = members.filter(m => m.userId !== session.user.id);
+    const recipientSet = new Set(members.map((m) => m.userId));
+    if (project.ownerId) recipientSet.add(project.ownerId);
+    recipientSet.delete(session.user.id);
+    const recipients = Array.from(recipientSet);
 
     if (recipients.length > 0) {
       const actorName = session.user.name || '某位讀者';
       
-      // 準備批次新增通知
-      const notificationsToCreate = recipients.map(member => ({
-        recipientId: member.userId,
+      const notificationsToCreate = recipients.map((userId) => ({
+        recipientId: userId,
         actorId: session.user.id,
         type: 'NEW_COMMENT' as const,
         projectId: body.projectId,
         targetId: newMessage.id,
         message: `${actorName} 在您的作品《${project.title}》留下了新評論`,
-        link: `/explore/${body.projectId}` // 點擊跳轉到該作品的章節選擇頁面
+        link: `/explore/${body.projectId}`
       }));
 
       await prisma.notification.createMany({

@@ -114,11 +114,12 @@ export function SettingsPanel({ projectId, chapterId }: SettingsPanelProps) {
       const dbContent = dbEntity.content && typeof dbEntity.content === 'object' ? dbEntity.content : {};
 
       const alignedItem = {
+        ...dbContent,
         ...dbEntity,
-        ...dbContent, 
         name: dbEntity.title || dbEntity.name,
         category: dbContent.category || dbEntity.category || 'custom',
         formType: dbContent.formType || dbEntity.formType || resolveFormType(dbEntity),
+        updatedAt: dbEntity.updatedAt,
         content: dbEntity.content
       };
 
@@ -153,12 +154,19 @@ export function SettingsPanel({ projectId, chapterId }: SettingsPanelProps) {
       if (updatedRes.ok) {
         const latest = await updatedRes.json();
         const latestContent = latest.content && typeof latest.content === 'object' ? latest.content : {};
+        isSavingOrResettingRef.current = true;
         setSelectedItem({
-          ...latest,
           ...latestContent,
+          ...latest,
+          name: latest.title || latest.name || selectedItem.name,
           category: latestContent.category || latest.category || 'custom',
-          formType: latestContent.formType || latest.formType || resolveFormType(latest)
+          formType: latestContent.formType || latest.formType || resolveFormType(latest),
+          updatedAt: latest.updatedAt,
+          content: latest.content,
         });
+        setTimeout(() => {
+          isSavingOrResettingRef.current = false;
+        }, 150);
       }
     } catch (error) {
       console.error("刪除版本出錯:", error);
@@ -189,26 +197,7 @@ export function SettingsPanel({ projectId, chapterId }: SettingsPanelProps) {
       const globalRes = await fetch(`/api/settings?projectId=${projectId}`);
       if (globalRes.ok) {
         const globalData = await globalRes.json();
-        
-        if (!globalData || globalData.length === 0) {
-          const initRes = await fetch('/api/settings', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ 
-              action: 'init_novel_template', 
-              projectId: projectId 
-            })
-          });
-
-          if (initRes.ok) {
-            const refreshedRes = await fetch(`/api/settings?projectId=${projectId}`);
-            const refreshedData = await refreshedRes.json();
-            setGlobalAllSettings(refreshedData);
-            setSettingsData(refreshedData);
-          }
-        } else {
-          setGlobalAllSettings(globalData);
-        }
+        setGlobalAllSettings(Array.isArray(globalData) ? globalData : []);
       }
     } catch (error) {
       console.error('無法連線到資料庫:', error);
@@ -276,11 +265,12 @@ export function SettingsPanel({ projectId, chapterId }: SettingsPanelProps) {
       const dbContent = dbItem.content && typeof dbItem.content === 'object' ? dbItem.content : {};
       
       const alignedItem = {
+        ...dbContent,
         ...dbItem,
-        ...dbContent, 
         name: dbItem.title || dbItem.name,
         category: dbContent.category || dbItem.category || 'custom',
         formType: dbContent.formType || dbItem.formType || resolveFormType(dbItem),
+        updatedAt: dbItem.updatedAt,
         content: dbItem.content
       };
 
@@ -347,10 +337,13 @@ export function SettingsPanel({ projectId, chapterId }: SettingsPanelProps) {
 
     const currentResolvedType = resolveFormType(updatedItem);
 
-    // 🌟 1. 關鍵剝離：絕對不能把 versions 歷史陣列再塞回 content 內部造成無限嵌套膨脹
+    // 🌟 1. 關鍵剝離：絕不能把 versions 或舊 updatedAt 塞回 content 內部造成膨脹與樂觀鎖誤判
     const { 
       versions: _ignoreVersions, 
-      content: rawContent, 
+      content: rawContent,
+      updatedAt: _ignoreUpdatedAt,
+      createdAt: _ignoreCreatedAt,
+      deletedAt: _ignoreDeletedAt,
       ...cleanItemProps 
     } = (updatedItem as any);
 
@@ -358,6 +351,9 @@ export function SettingsPanel({ projectId, chapterId }: SettingsPanelProps) {
       ? { ...rawContent }
       : {};
     delete cleanRawContent.versions;
+    delete cleanRawContent.updatedAt;
+    delete cleanRawContent.createdAt;
+    delete cleanRawContent.deletedAt;
 
     const consolidatedItem = {
       ...cleanItemProps,
@@ -394,11 +390,12 @@ export function SettingsPanel({ projectId, chapterId }: SettingsPanelProps) {
       const dbContent = latestEntityFromDB.content && typeof latestEntityFromDB.content === 'object' ? latestEntityFromDB.content : {};
 
       const alignedUpdatedItem = {
+        ...dbContent,
         ...latestEntityFromDB,
-        ...dbContent, 
         category: consolidatedItem.category || dbContent.category || 'custom',
         formType: consolidatedItem.formType || dbContent.formType || latestEntityFromDB.formType || currentResolvedType,
         name: latestEntityFromDB.title || latestEntityFromDB.name || consolidatedItem.name,
+        updatedAt: latestEntityFromDB.updatedAt,
         content: latestEntityFromDB.content,
       };
 
@@ -547,24 +544,35 @@ export function SettingsPanel({ projectId, chapterId }: SettingsPanelProps) {
   };
 
   const handleAddCategory = async (newCategoryName: string) => {
-    if (!newCategoryName.trim()) return;
-    setSettingsData(prev => [...prev, { category: newCategoryName, items: [] }]);
+    const trimmed = newCategoryName.trim();
+    if (!trimmed) return;
+    const exists = globalAllSettings.some((g) => g.category === trimmed) || settingsData.some((g) => g.category === trimmed);
+    if (exists) {
+      alert(`目錄「${trimmed}」已經存在！`);
+      return;
+    }
+    setSettingsData(prev => [...prev, { category: trimmed, items: [] }]);
+    setGlobalAllSettings(prev => [...prev, { category: trimmed, items: [] }]);
     try {
       await fetch('/api/settings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ 
-          action: 'new_category', 
-          categoryName: newCategoryName, 
+          type: 'new_category',
+          name: trimmed,
+          categoryName: trimmed,
           projectId 
         })
       });
-    } catch (error) {}
+    } catch (error) {
+      console.error('新增目錄失敗:', error);
+    }
   };
 
   const handleDeleteCategory = async (categoryName: string) => {
     if (confirm(`確定要刪除「${categoryName}」目錄嗎？`)) {
       setSettingsData(prev => prev.filter(g => g.category !== categoryName));
+      setGlobalAllSettings(prev => prev.filter(g => g.category !== categoryName));
       setSelectedItem(null);
       if (chapterId) setViewMode('chapter_manager');
       try {
@@ -573,20 +581,26 @@ export function SettingsPanel({ projectId, chapterId }: SettingsPanelProps) {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ action: 'delete_category', categoryName, projectId })
         });
-      } catch (error) {}
+      } catch (error) {
+        console.error('刪除目錄失敗:', error);
+      }
     }
   };
 
   const handleRenameCategory = async (oldName: string, newName: string) => {
-    if (!newName.trim() || oldName === newName) return;
-    setSettingsData(prev => prev.map(g => g.category === oldName ? { ...g, category: newName } : g));
+    const trimmed = newName.trim();
+    if (!trimmed || oldName === trimmed) return;
+    setSettingsData(prev => prev.map(g => g.category === oldName ? { ...g, category: trimmed } : g));
+    setGlobalAllSettings(prev => prev.map(g => g.category === oldName ? { ...g, category: trimmed } : g));
     try {
       await fetch('/api/settings', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'rename_category', oldName, newName, projectId })
+        body: JSON.stringify({ action: 'rename_category', oldName, newName: trimmed, projectId })
       });
-    } catch (error) {}
+    } catch (error) {
+      console.error('重新命名目錄失敗:', error);
+    }
   };
 
   // 🌟 安全包裝的 onDirty 觸發器：過濾初始化與存檔重載時的誤觸
@@ -711,6 +725,7 @@ export function SettingsPanel({ projectId, chapterId }: SettingsPanelProps) {
                     disabled={!isEditable || isSavingSetting}
                     onChange={async (e) => {
                       if (!selectedItem) return;
+                      if (!confirmLeave()) return;
                       const newType = e.target.value;
                       
                       const rawContent = (selectedItem as any).content && typeof (selectedItem as any).content === 'object'
@@ -903,9 +918,10 @@ export function SettingsPanel({ projectId, chapterId }: SettingsPanelProps) {
                             </h4>
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
                               {group.items.map((item) => {
-                                const isAssigned = settingsData
+                                const chapterMatch = settingsData
                                   .flatMap((g) => g.items)
-                                  .some((i) => i.id === item.id);
+                                  .find((i) => i.id === item.id) as { isChapterAssigned?: boolean; isAssigned?: boolean } | undefined;
+                                const isAssigned = Boolean(chapterMatch?.isChapterAssigned || chapterMatch?.isAssigned);
 
                                 return (
                                   <label 
@@ -992,7 +1008,14 @@ export function SettingsPanel({ projectId, chapterId }: SettingsPanelProps) {
                             item={selectedItem}
                             onSave={handleUpdateItem}
                             allSettings={globalAllSettings}
-                            currentChapterSettings={settingsData}
+                            currentChapterSettings={
+                              chapterId
+                                ? settingsData.map((g) => ({
+                                    ...g,
+                                    items: g.items.filter((i: any) => Boolean(i.isChapterAssigned || i.isAssigned)),
+                                  }))
+                                : []
+                            }
                             onDirty={handleMarkDirty}
                           />
                         )}
@@ -1109,18 +1132,20 @@ export function SettingsPanel({ projectId, chapterId }: SettingsPanelProps) {
                               key={ts || index}
                               className="p-4 bg-white border border-slate-200 rounded-xl shadow-sm hover:border-purple-400 hover:shadow-md transition-all group relative"
                             >
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (confirm(`確定要刪除此條歷史備份嗎？此動作無法復原。`)) {
-                                    handleDeleteVersion(Number(ts));
-                                  }
-                                }}
-                                className="absolute top-3 right-3 text-xs text-slate-400 hover:text-red-500 opacity-100 transition-opacity duration-150 p-2"
-                                title="刪除此版本"
-                              >
-                                🗑️
-                              </button>
+                              {isEditable && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (confirm(`確定要刪除此條歷史備份嗎？此動作無法復原。`)) {
+                                      handleDeleteVersion(Number(ts));
+                                    }
+                                  }}
+                                  className="absolute top-3 right-3 text-xs text-slate-400 hover:text-red-500 opacity-100 transition-opacity duration-150 p-2"
+                                  title="刪除此版本"
+                                >
+                                  🗑️
+                                </button>
+                              )}
 
                               <div className="flex justify-between items-start mb-2 pr-6">
                                 <div className="flex items-center gap-1.5">
@@ -1146,17 +1171,19 @@ export function SettingsPanel({ projectId, chapterId }: SettingsPanelProps) {
                                 <span className="text-xs text-slate-400 font-normal ml-1">- 歷史存檔點</span>
                               </p>
 
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (confirm(`確定要將「${selectedItem.name}」還原到此歷史版本嗎？\n目前未儲存的變更將會遺失。`)) {
-                                    handleRestoreVersion(Number(ts));
-                                  }
-                                }}
-                                className="w-full py-1.5 bg-slate-50 hover:bg-purple-50 border border-slate-200 hover:border-purple-200 rounded-lg text-xs font-semibold text-slate-600 hover:text-purple-700 transition-colors"
-                              >
-                                🔄 還原至此版本
-                              </button>
+                              {isEditable && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (confirm(`確定要將「${selectedItem.name}」還原到此歷史版本嗎？\n目前未儲存的變更將會遺失。`)) {
+                                      handleRestoreVersion(Number(ts));
+                                    }
+                                  }}
+                                  className="w-full py-1.5 bg-slate-50 hover:bg-purple-50 border border-slate-200 hover:border-purple-200 rounded-lg text-xs font-semibold text-slate-600 hover:text-purple-700 transition-colors"
+                                >
+                                  🔄 還原至此版本
+                                </button>
+                              )}
                             </div>
                           );
                         });

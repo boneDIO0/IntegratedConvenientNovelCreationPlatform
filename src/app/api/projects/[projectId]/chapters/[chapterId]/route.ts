@@ -244,7 +244,7 @@ export async function PUT(
           const [project, actor, members] = await Promise.all([
             tx.project.findUnique({ where: { id: projectId }, select: { title: true, ownerId: true } }),
             tx.user.findUnique({ where: { id: userId }, select: { name: true } }),
-            tx.projectMember.findMany({ where: { projectId }, select: { userId: true } }),
+            tx.projectMember.findMany({ where: { projectId, deletedAt: null }, select: { userId: true } }),
           ])
 
           const projectName = project?.title || '未知專案'

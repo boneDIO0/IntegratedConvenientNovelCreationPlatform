@@ -6,6 +6,7 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Badge } from "@/components/ui/badge"
 import { SettingItem } from "@/types";
+import { collectSettingsByFormType } from "@/lib/setting-types";
 
 interface LocationFormProps {
   item: SettingItem;
@@ -25,12 +26,7 @@ export default function LocationForm({ item, allSettings, onSave, onDirty }: Loc
   const [parentId, setParentId] = useState(itemContent.parentId || item.parentId || "");
   const [isSaving, setIsSaving] = useState(false);
 
-  const allLocations = allSettings?.find(
-    (c: any) => {
-      const cat = (c.category || c.categoryName || "").toLowerCase();
-      return cat.includes("location") || cat.includes("地點");
-    }
-  )?.items || [];
+  const allLocations = collectSettingsByFormType(allSettings, 'location');
   
   const possibleParentLocations = allLocations.filter((loc: SettingItem) => loc.id !== item.id);
 

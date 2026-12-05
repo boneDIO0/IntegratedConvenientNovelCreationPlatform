@@ -137,10 +137,15 @@ export default function NovelListPage() {
   const handleDeleteConfirm = async () => {
     if (!deleteModal.projectId) return
     try {
-      await fetch(`/api/projects/${deleteModal.projectId}`, { method: 'DELETE' })
+      const res = await fetch(`/api/projects/${deleteModal.projectId}`, { method: 'DELETE' })
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '')
+        alert(errText || "刪除失敗，請確認權限或稍後再試")
+        return
+      }
       setDeleteModal({ visible: false, projectId: null })
       void fetchProjects(currentPage)
-    } catch (error) {
+    } catch {
       alert("刪除失敗")
     }
   }

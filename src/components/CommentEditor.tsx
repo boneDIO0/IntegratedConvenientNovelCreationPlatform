@@ -91,7 +91,12 @@ export default function CommentEditor({ value, onChange, members, placeholder, d
         renderHTML({ options, node }) {
           return [
             'span',
-            options.HTMLAttributes,
+            {
+              ...options.HTMLAttributes,
+              'data-type': 'mention',
+              'data-id': node.attrs.id,
+              'data-label': node.attrs.label ?? node.attrs.id,
+            },
             `@${node.attrs.label ?? node.attrs.id}`,
             ['span', { class: 'opacity-0 select-none pointer-events-none' }, '\u200B'] 
           ]

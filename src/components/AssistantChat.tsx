@@ -18,26 +18,28 @@ export default function AssistantChat({ projectId }: AssistantChatProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
-    // 🌟 2. 根據 projectId 動態生成唯一的儲存 Key
+  const loadedStorageKeyRef = useRef<string>('');
   const storageKey = `novel_assistant_chats_${projectId}`;
-  // 🎯 1. 組件掛載時，從 LocalStorage 讀取歷史紀錄
-  // 🎯 3. 當組件掛載或 projectId 切換時，讀取該專案專屬的歷史紀錄
+
   useEffect(() => {
     const savedMessages = localStorage.getItem(storageKey);
+    loadedStorageKeyRef.current = storageKey;
     if (savedMessages) {
       try {
-        setMessages(JSON.parse(savedMessages));
+        const parsed = JSON.parse(savedMessages);
+        setMessages(Array.isArray(parsed) ? parsed : []);
       } catch (e) {
         console.error('Failed to parse cached chats', e);
+        setMessages([]);
       }
     } else {
-      // 如果切換到新專案且沒有歷史紀錄，就清空畫面，避免留著上一個專案的殘留
       setMessages([]);
     }
-  }, [storageKey]); // 🌟 注意：當切換專案（storageKey 改變）時，自動重新載入！
+  }, [storageKey]);
 
-  // 🎯 4. 當對話更新時，同步寫回該專案專屬的 LocalStorage
   useEffect(() => {
+    // 確保只寫入已載入完成的對應專案 Key，防止跨專案切換時把上個專案對話覆寫到新專案
+    if (loadedStorageKeyRef.current !== storageKey) return;
     if (messages.length > 0) {
       localStorage.setItem(storageKey, JSON.stringify(messages));
     }
@@ -61,9 +63,11 @@ export default function AssistantChat({ projectId }: AssistantChatProps) {
     e.preventDefault();
     if (!input.trim() || isLoading) return;
 
+    const previousMessages = messages;
+    const trimmedInput = input.trim();
     const userMessage: ChatMessage = {
       role: 'user',
-      content: input.trim(),
+      content: trimmedInput,
       timestamp: Date.now(),
     };
 
@@ -76,24 +80,20 @@ export default function AssistantChat({ projectId }: AssistantChatProps) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          projectId, // 🚀 順便把 projectId 丟給後端！後端 RAG 才知道要去撈「哪一個專案」的設定集！
-          history: [...messages, userMessage], 
+          projectId,
+          history: [...previousMessages, userMessage],
         }),
       });
       if (response.status === 429) {
         const errData = await response.json();
     
-    // 狀況 A：使用者自己按太快 (RATE_LIMIT_LOCAL)
-      if (errData.code === 'RATE_LIMIT_LOCAL') {
-        const resetTimeHeader = response.headers.get('X-RateLimit-Reset');
-        let secondsLeft = 10; // 預設防呆倒數
-        
-        if (resetTimeHeader) {
-          secondsLeft = Math.ceil((parseInt(resetTimeHeader, 10) - Date.now()) / 1000);
+        // 狀況 A：使用者自己按太快 (RATE_LIMIT_LOCAL)，X-RateLimit-Reset 單位為剩餘秒數
+        if (errData.code === 'RATE_LIMIT_LOCAL') {
+          const resetTimeHeader = response.headers.get('X-RateLimit-Reset');
+          const parsedSeconds = resetTimeHeader ? parseInt(resetTimeHeader, 10) : NaN;
+          const secondsLeft = Number.isFinite(parsedSeconds) && parsedSeconds > 0 ? parsedSeconds : 10;
+          throw new Error(`【操作過於頻繁】\n您的冷卻時間還剩 ${secondsLeft} 秒，請慢一點！`);
         }
-        
-        throw new Error(`【操作過於頻繁】\n您的冷卻時間還剩 ${Math.max(1, secondsLeft)} 秒，請慢一點！`);
-      }
 
         // 狀況 B：整組專案把 Gemini 免費額度打爆了 (RATE_LIMIT_GEMINI)
         if (errData.code === 'RATE_LIMIT_GEMINI') {
@@ -113,6 +113,12 @@ export default function AssistantChat({ projectId }: AssistantChatProps) {
       setMessages((prev) => [...prev, assistantMessage]);
     } catch (error: any) {
       console.error('Chat error:', error);
+      // 請求失敗時回滾未送達的使用者訊息並還原輸入框文字
+      setMessages(previousMessages);
+      if (previousMessages.length === 0) {
+        localStorage.removeItem(storageKey);
+      }
+      setInput(trimmedInput);
       alert(error.message || '發生未知錯誤');
     } finally {
       setIsLoading(false);

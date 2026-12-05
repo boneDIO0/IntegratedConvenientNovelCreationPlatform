@@ -8,8 +8,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   try {
     const { id } = await params;
 
-    const entity = await prisma.settingEntity.findUnique({
-      where: { id }
+    const entity = await prisma.settingEntity.findFirst({
+      where: { id, deletedAt: null }
     });
 
     if (!entity) {
@@ -43,8 +43,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       return NextResponse.json({ error: '還原失敗：找不到符合的版本快照' }, { status: 422 });
     }
 
-    // 🌟 2. 關鍵修正：確保提取出來的快照是純粹的表單欄位，絕不夾帶舊的 versions
-    const { versions: _ignore, ...pureSnapshotData } = targetVersion.content;
+    // 🌟 2. 關鍵修正：確保提取出來的快照是純粹的表單欄位，絕不夾帶舊的 versions 與時間戳
+    const { versions: _ignore, updatedAt: _u, createdAt: _c, deletedAt: _d, ...pureSnapshotData } = targetVersion.content;
 
     // 🌟 確保還原後的 formType 與 category 明確存在
     const restoredFormType = 
@@ -110,7 +110,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const [project, actor, members] = await Promise.all([
       prisma.project.findUnique({ where: { id: entity.projectId }, select: { title: true, ownerId: true } }),
       prisma.user.findUnique({ where: { id: currentUserId }, select: { name: true } }),
-      prisma.projectMember.findMany({ where: { projectId: entity.projectId }, select: { userId: true } })
+      prisma.projectMember.findMany({ where: { projectId: entity.projectId, deletedAt: null }, select: { userId: true } })
     ]);
 
     const projectName = project?.title || '未知專案';

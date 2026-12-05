@@ -6,6 +6,12 @@ import { authOptions } from "@/lib/auth/config";
 import { verifyProjectAccess } from "@/lib/auth-utils";
 import { PROJECT_ROLES } from "@/lib/roles";
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function stripHtmlTags(html: string): string {
+    return html.replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
 export async function PUT(request: Request, { params }: { params: Promise<{ id: string }> }) {
     try {
         const session = await getServerSession(authOptions);
@@ -16,8 +22,9 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
         const resolvedParams = await params;
         const messageId = resolvedParams.id;
         const body = await request.json();
+        const plainText = typeof body.content === 'string' ? stripHtmlTags(body.content) : '';
 
-        if (!body.content) {
+        if (!plainText) {
             return NextResponse.json({ status: "error", message: "編輯失敗：留言內容不能為空" }, { status: 400 });
         }
 
@@ -35,27 +42,56 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
             return NextResponse.json({ status: "error", message: "找不到該則留言" }, { status: 404 });
         }
 
+        // 確認使用者仍是該專案有效成員
+        const access = await verifyProjectAccess(existingMessage.projectId, [
+            PROJECT_ROLES.OWNER,
+            PROJECT_ROLES.EDITOR,
+            PROJECT_ROLES.VIEWER,
+        ]);
+        if (!access.isAuthorized) {
+            return NextResponse.json({ status: "error", message: "Forbidden: 您已無權限存取此專案" }, { status: 403 });
+        }
+
         // 只有留言者本人可以修改留言
         if (existingMessage.authorId !== session.user.id) {
             return NextResponse.json({ status: "error", message: "Forbidden: 只能編輯自己的留言" }, { status: 403 });
         }
 
-        // 處理編輯時的 @ALL 轉換與名單整理
-        let finalMentions = body.mentions && Array.isArray(body.mentions) ? [...body.mentions] : undefined;
+        let finalMentions: string[] | undefined = undefined;
+        let projectTitle = '專案';
 
-        if (finalMentions && finalMentions.includes('ALL')) {
-            const allMembers = await prisma.projectMember.findMany({
-                where: { projectId: existingMessage.projectId },
-                select: { userId: true }
-            });
-            finalMentions = finalMentions.filter((id: string) => id !== 'ALL');
-            const allUserIds = allMembers.map(m => m.userId);
-            finalMentions = Array.from(new Set([...finalMentions, ...allUserIds])); // 去除重複
+        if (Array.isArray(body.mentions)) {
+            const [project, allMembers] = await Promise.all([
+                prisma.project.findFirst({
+                    where: { id: existingMessage.projectId, deletedAt: null },
+                    select: { title: true, ownerId: true },
+                }),
+                prisma.projectMember.findMany({
+                    where: { projectId: existingMessage.projectId, deletedAt: null },
+                    select: { userId: true },
+                }),
+            ]);
+            projectTitle = project?.title || '專案';
+
+            const allowedMemberIds = new Set<string>(allMembers.map((m) => m.userId));
+            if (project?.ownerId) allowedMemberIds.add(project.ownerId);
+
+            const rawMentions: string[] = body.mentions.filter(
+                (m: unknown): m is string => typeof m === 'string'
+            );
+
+            if (rawMentions.includes('ALL')) {
+                finalMentions = Array.from(allowedMemberIds);
+            } else {
+                finalMentions = Array.from(
+                    new Set(rawMentions.filter((id) => allowedMemberIds.has(id)))
+                );
+            }
         }
 
-        const dataToUpdate: any = { content: body.content };
+        const dataToUpdate: { content: string; mentions?: string[] } = { content: body.content };
         if (finalMentions !== undefined) {
-            dataToUpdate.mentions = finalMentions; // 存入乾淨的 CUID 陣列
+            dataToUpdate.mentions = finalMentions;
         }
         
         const updatedMessage = await prisma.projectMessages.update({
@@ -63,27 +99,24 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
             data: dataToUpdate
         });
 
-        // 執行差異比對，發送通知
+        // 執行差異比對，發送通知給新標記的專案成員
         if (finalMentions) {
             const oldMentions = (existingMessage.mentions as string[]) || [];
-
-            // 找出在新的 mentions 裡，但不在舊的 oldMentions 裡的人，並且排除自己
             const newlyAddedMentions = finalMentions.filter(
                 (id: string) => !oldMentions.includes(id) && id !== session.user.id
             );
 
             if (newlyAddedMentions.length > 0) {
-                const [project, actor] = await Promise.all([
-                    prisma.project.findUnique({ where: { id: existingMessage.projectId }, select: { title: true } }),
-                    prisma.user.findUnique({ where: { id: session.user.id }, select: { name: true } })
-                ]);
+                const actor = await prisma.user.findUnique({
+                    where: { id: session.user.id },
+                    select: { name: true }
+                });
 
-                const projectName = project?.title || '專案';
                 const actorName = actor?.name || '某人';
-                const isChapter = existingMessage.channelId && existingMessage.channelId !== 'general';
+                const isChapter = existingMessage.channelId !== 'general' && UUID_REGEX.test(existingMessage.channelId);
                 const linkUrl = isChapter 
                     ? `/novel_list/${existingMessage.projectId}/editor/${existingMessage.channelId}`
-                    : `/novel_list/${existingMessage.projectId}/discussions`;
+                    : `/discussions?novelId=${existingMessage.projectId}&channelId=general`;
 
                 const notificationsToCreate = newlyAddedMentions.map((recipientId: string) => ({
                     recipientId: recipientId,
@@ -91,7 +124,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
                     type: 'MENTION' as const,
                     projectId: existingMessage.projectId,
                     targetId: updatedMessage.id,
-                    message: `${actorName} 在《${projectName}》編輯留言時提到了你`,
+                    message: `${actorName} 在《${projectTitle}》編輯留言時提到了你`,
                     link: linkUrl
                 }));
 
@@ -126,26 +159,23 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
             return NextResponse.json({ status: "error", message: "找不到該則留言" }, { status: 404 });
         }
 
-        let isAllowedToDelete = false;
-        
-        // 只有留言者本人或專案擁有者可以刪除留言
-        if (existingMessage.authorId === session.user.id) {
-            isAllowedToDelete = true;
-        } else {
-            const access = await verifyProjectAccess(
-                existingMessage.projectId, 
-                [PROJECT_ROLES.OWNER]
-            );
-            if (access.isAuthorized && access.role === 'OWNER') {
-                isAllowedToDelete = true;
-            }
+        const access = await verifyProjectAccess(existingMessage.projectId, [
+            PROJECT_ROLES.OWNER,
+            PROJECT_ROLES.EDITOR,
+            PROJECT_ROLES.VIEWER,
+        ]);
+        if (!access.isAuthorized) {
+            return NextResponse.json({ status: "error", message: "Forbidden: 您無權限存取此專案" }, { status: 403 });
         }
+
+        const isAllowedToDelete =
+            existingMessage.authorId === session.user.id || access.role === 'OWNER';
+
         if (!isAllowedToDelete) {
             return NextResponse.json({ status: "error", message: "Forbidden: 只有本人或管理員可以刪除留言" }, { status: 403 });
         }
 
         await prisma.$transaction(async (tx) => {
-            // 把所有回覆該留言的子留言之 referenceId 設為 null
             await tx.projectMessages.updateMany({
                 where: { referencedMessageId: messageId },
                 data: { referencedMessageId: null }

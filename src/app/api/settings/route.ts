@@ -68,22 +68,25 @@ export async function GET(request: NextRequest) {
           realTitles = contentObj.titles.filter((t: any) => typeof t === 'string' && t.trim() !== '' && t.trim() !== entity.title);
         }
 
+        const { updatedAt: _staleUpdatedAt, createdAt: _staleCreatedAt, deletedAt: _staleDeletedAt, ...cleanContentObj } = contentObj;
+
         const safeContent = {
-          ...contentObj,
+          ...cleanContentObj,
           titles: realTitles,
-          category: contentObj.category || contentObj.formType || cat.type || 'custom'
+          category: cleanContentObj.category || cleanContentObj.formType || cat.type || 'custom'
         };
 
         return {
+          ...safeContent,        // 🌟 同步攤平屬性方便全域反查
           id: entity.id,
-          name: entity.title, 
-          category: safeContent.category, 
+          name: entity.title,
+          category: safeContent.category,
           chapters: entity.chapters || [],
           isChapterAssigned: isAssignedToChapter,
           isAssigned: isAssignedToChapter,
           titles: realTitles,
-          content: safeContent, // 🌟 1. 務必回傳完整的 content 物件供前端表單讀取
-          ...safeContent        // 🌟 2. 同步攤平屬性方便全域反查
+          updatedAt: entity.updatedAt,
+          content: safeContent,  // 🌟 務必回傳乾淨的 content 物件供前端表單讀取
         };
       })
     }));
@@ -111,6 +114,10 @@ export async function POST(request: NextRequest) {
     ]);
     if (!auth.isAuthorized) return NextResponse.json({ error: auth.error }, { status: auth.status });
     
+    if (body.action === 'init_novel_template') {
+      return NextResponse.json({ message: '已略過空模板初始化' }, { status: 200 });
+    }
+
     if (body.type === 'new_category') {
       const existingCat = await prisma.settingCategory.findFirst({
         where: { name: body.name, projectId: projectId, deletedAt: null }
@@ -269,8 +276,8 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ error: '缺少必要參數' }, { status: 400 });
     }
 
-    const chapter = await prisma.chapter.findUnique({
-      where: { id: chapterId },
+    const chapter = await prisma.chapter.findFirst({
+      where: { id: chapterId, deletedAt: null },
       select: { projectId: true }
     });
 
@@ -285,10 +292,10 @@ export async function PATCH(request: NextRequest) {
     if (!auth.isAuthorized) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
     const targetEntity = await prisma.settingEntity.findFirst({
-      where: { id: entityId, deletedAt: null }
+      where: { id: entityId, projectId: chapter.projectId, deletedAt: null }
     });
     if (!targetEntity) {
-      return NextResponse.json({ error: '該設定項目不存在或已被刪除' }, { status: 404 });
+      return NextResponse.json({ error: '該設定項目不存在、已被刪除或不屬於此專案' }, { status: 404 });
     }
 
     if (action === 'connect_chapter') {

@@ -28,6 +28,17 @@ export default function ChapterEditorPage() {
 
   const [initialData, setInitialData] = useState<{ title: string; content: any; status: string; updatedAt: string | null } | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  // 🌟 切換章節或卸載時清除殘留的歷史版本預覽與側欄，避免舊章節內容蓋到新章節
+  useEffect(() => {
+    setPreviewVersion(null);
+    setActiveOverlay('none');
+    return () => {
+      setPreviewVersion(null);
+      setActiveOverlay('none');
+    };
+  }, [novelId, chapterId, setPreviewVersion, setActiveOverlay]);
 
   // 🌟 核心修正：只在 novelId 或 chapterId 實際改變時才發送請求，切斷所有函式參照依賴
   useEffect(() => {
@@ -35,11 +46,13 @@ export default function ChapterEditorPage() {
 
     let isMounted = true;
     setLoading(true);
+    setLoadError(null);
+    setInitialData(null);
 
     const loadChapter = async () => {
       try {
         const res = await fetch(`/api/projects/${novelId}/chapters/${chapterId}`);
-        if (!res.ok) throw new Error("讀取章節失敗");
+        if (!res.ok) throw new Error(res.status === 404 ? "找不到此章節" : "讀取章節失敗");
 
         const chapter = await res.json();
         const isEmptyContent = !chapter.content || (typeof chapter.content === 'object' && Object.keys(chapter.content).length === 0);
@@ -57,7 +70,7 @@ export default function ChapterEditorPage() {
         console.error("載入章節出錯:", error);
         if (isMounted) {
           setLoading(false);
-          alert("無法載入章節資料，請檢查網路連線或確認章節是否存在！");
+          setLoadError(error instanceof Error ? error.message : "無法載入章節資料，請檢查網路連線或確認章節是否存在！");
         }
       }
     };
@@ -68,7 +81,7 @@ export default function ChapterEditorPage() {
     return () => {
       isMounted = false;
     };
-  }, [novelId, chapterId]); // 👈 關鍵：依賴陣列僅放這兩個字串變數！
+  }, [novelId, chapterId]);
 
   const handleRestoreVersion = async (versionId: string) => {
     if (!confirm("確定要將內文還原至此版本嗎？現有未存檔的修改將會被覆蓋。")) return;
@@ -114,11 +127,25 @@ export default function ChapterEditorPage() {
     }
   };
 
-  if (loading || !initialData) {
+  if (loading) {
     return (
       <div className="h-full w-full flex flex-col items-center justify-center text-slate-500 font-medium bg-[#f8f9fa]">
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-slate-700 mb-3" />
         載入章節內容中...
+      </div>
+    );
+  }
+
+  if (loadError || !initialData) {
+    return (
+      <div className="h-full w-full flex flex-col items-center justify-center gap-4 text-slate-600 bg-[#f8f9fa] p-6 text-center">
+        <p className="text-base font-bold text-red-600">{loadError || "無法載入章節內容"}</p>
+        <a
+          href={`/novel_list/${novelId}`}
+          className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 transition-colors"
+        >
+          返回章節列表
+        </a>
       </div>
     );
   }

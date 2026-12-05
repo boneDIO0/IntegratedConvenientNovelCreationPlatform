@@ -7,8 +7,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   try {
     const { id } = await params;
 
-    const entity = await prisma.noteEntity.findUnique({
-      where: { id }
+    const entity = await prisma.noteEntity.findFirst({
+      where: { id, deletedAt: null }
     });
 
     if (!entity) {
@@ -40,7 +40,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       return NextResponse.json({ error: '還原失敗：找不到符合的版本快照' }, { status: 422 });
     }
 
-    const { versions: _, ...pureSnapshotData } = targetVersion.content;
+    const { versions: _, updatedAt: _u, createdAt: _c, deletedAt: _d, ...pureSnapshotData } = targetVersion.content;
 
     const restoredContent = {
       ...pureSnapshotData,
@@ -59,7 +59,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const [project, actor, members] = await Promise.all([
       prisma.project.findUnique({ where: { id: entity.projectId }, select: { title: true, ownerId: true } }),
       prisma.user.findUnique({ where: { id: currentUserId }, select: { name: true } }),
-      prisma.projectMember.findMany({ where: { projectId: entity.projectId }, select: { userId: true } })
+      prisma.projectMember.findMany({ where: { projectId: entity.projectId, deletedAt: null }, select: { userId: true } })
     ]);
 
     const projectName = project?.title || '未知專案';

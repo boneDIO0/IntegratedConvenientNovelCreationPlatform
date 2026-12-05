@@ -252,7 +252,7 @@ export default function Navbar({ projectId, role }: { projectId?: string; role?:
                               {chapterId ? '本章討論' : '全域討論'}
                             </span>
                             <span className="text-xs font-medium text-slate-400 bg-white px-2 py-0.5 rounded border border-slate-200">
-                              {role === 'OWNER' ? '管理員' : '成員'}
+                              {role?.toUpperCase() === 'OWNER' ? '管理員' : '成員'}
                             </span>
                           </div>
                           

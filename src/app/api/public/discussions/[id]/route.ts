@@ -4,6 +4,10 @@ import { handleApiError } from '@/lib/ErrorHandler';
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth/config";
 
+function stripHtmlTags(html: string): string {
+    return html.replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
 // 編輯公開留言 (PUT)
 export async function PUT(request: Request, { params }: { params: Promise<{ id: string }> }) {
     try {
@@ -15,31 +19,28 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
         const resolvedParams = await params;
         const messageId = resolvedParams.id;
         const body = await request.json();
+        const plainText = typeof body.content === 'string' ? stripHtmlTags(body.content) : '';
 
-        if (!body.content) {
+        if (!plainText) {
             return NextResponse.json({ status: "error", message: "編輯失敗：留言內容不能為空" }, { status: 400 });
         }
 
         const existingMessage = await prisma.projectMessages.findUnique({
             where: { id: messageId },
-            select: { authorId: true }
+            select: { authorId: true, channelId: true }
         });
 
-        if (!existingMessage) {
-            return NextResponse.json({ status: "error", message: "找不到該則留言" }, { status: 404 });
+        if (!existingMessage || !existingMessage.channelId.startsWith('explore')) {
+            return NextResponse.json({ status: "error", message: "找不到該則公開留言" }, { status: 404 });
         }
 
-        // 公開留言只有自己能改
         if (existingMessage.authorId !== session.user.id) {
             return NextResponse.json({ status: "error", message: "Forbidden: 只能編輯自己的留言" }, { status: 403 });
         }
 
-        const dataToUpdate: any = { content: body.content };
-        if (body.mentions !== undefined) dataToUpdate.mentions = body.mentions;
-        
         const updatedMessage = await prisma.projectMessages.update({
             where: { id: messageId },
-            data: dataToUpdate
+            data: { content: body.content }
         });
 
         return NextResponse.json({ status: "success", message: '留言編輯成功', data: updatedMessage }, { status: 200 });
@@ -62,30 +63,38 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
 
         const existingMessage = await prisma.projectMessages.findUnique({
             where: { id: messageId },
-            select: { authorId: true, projectId: true }
+            select: { authorId: true, projectId: true, channelId: true }
         });
 
-        if (!existingMessage) {
-            return NextResponse.json({ status: "error", message: "找不到該則留言" }, { status: 404 });
+        if (!existingMessage || !existingMessage.channelId.startsWith('explore')) {
+            return NextResponse.json({ status: "error", message: "找不到該則公開留言" }, { status: 404 });
         }
 
         let isAllowedToDelete = false;
-        
-        // 留言者本人可以刪除
+
         if (existingMessage.authorId === session.user.id) {
             isAllowedToDelete = true;
         } else {
-            // 這部作品的 OWNER 也能刪除留言
-            const projectMember = await prisma.projectMember.findUnique({
-                where: {
-                    projectId_userId: {
-                        projectId: existingMessage.projectId,
-                        userId: session.user.id
-                    }
-                }
-            });
-            
-            if (projectMember && projectMember.role === 'OWNER') {
+            const [project, projectMember] = await Promise.all([
+                prisma.project.findFirst({
+                    where: { id: existingMessage.projectId, deletedAt: null },
+                    select: { ownerId: true }
+                }),
+                prisma.projectMember.findUnique({
+                    where: {
+                        projectId_userId: {
+                            projectId: existingMessage.projectId,
+                            userId: session.user.id
+                        }
+                    },
+                    select: { role: true, deletedAt: true }
+                })
+            ]);
+
+            if (
+                project?.ownerId === session.user.id ||
+                (projectMember && !projectMember.deletedAt && projectMember.role?.toUpperCase() === 'OWNER')
+            ) {
                 isAllowedToDelete = true;
             }
         }
@@ -94,8 +103,14 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
             return NextResponse.json({ status: "error", message: "Forbidden: 只有本人或作品管理員可以刪除留言" }, { status: 403 });
         }
 
-        await prisma.projectMessages.delete({
-            where: { id: messageId }
+        await prisma.$transaction(async (tx) => {
+            await tx.projectMessages.updateMany({
+                where: { referencedMessageId: messageId },
+                data: { referencedMessageId: null }
+            });
+            await tx.projectMessages.delete({
+                where: { id: messageId }
+            });
         });
 
         return NextResponse.json({ status: "success", message: '留言刪除成功' }, { status: 200 });

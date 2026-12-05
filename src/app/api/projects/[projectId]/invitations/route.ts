@@ -15,9 +15,9 @@ interface RouteParams {
  */
 export async function POST(request: NextRequest, { params }: RouteParams) {
   try {
-    // 同一 IP 每 60 秒最多只能邀請 5 次
+    // 同一 IP 每 60 秒最多 10 次（支援一次產生通用連結 + 最多 5 封 Email 邀請不撞 429）
     const rateLimitResult = await rateLimiter(request, {
-      limit: 5,
+      limit: 10,
       windowSeconds: 60
     });
 

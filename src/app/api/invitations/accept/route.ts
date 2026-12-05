@@ -25,14 +25,14 @@ export async function POST(request: NextRequest) {
       where: { token },
       include: {
         project: {
-          select: { id: true, title: true, ownerId: true }
+          select: { id: true, title: true, ownerId: true, deletedAt: true }
         }
       }
     });
 
     // 無效與過期防禦（不因單人使用而作廢，效期內可重複邀請多人）
-    if (!invitation) {
-      return NextResponse.json({ error: '無效的邀請連結，請確認網址是否完整' }, { status: 404 });
+    if (!invitation || invitation.project.deletedAt) {
+      return NextResponse.json({ error: '無效的邀請連結，或對應專案已刪除' }, { status: 404 });
     }
 
     if (new Date() > invitation.expiresAt) {

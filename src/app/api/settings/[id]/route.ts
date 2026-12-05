@@ -109,11 +109,14 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
       pureFormFields = restData;
     }
 
-    // 徹底剝離可能殘留的舊 versions、formType 與單數 title
+    // 徹底剝離可能殘留的舊 versions、formType、單數 title 與資料庫時間戳（避免污染樂觀鎖 updatedAt）
     const { 
       versions: _fieldsIv, 
       formType: _innerFormType, 
       title: _contentTitle, 
+      updatedAt: _staleUpdatedAt,
+      createdAt: _staleCreatedAt,
+      deletedAt: _staleDeletedAt,
       ...cleanFormFields 
     } = pureFormFields as any;
 
@@ -142,9 +145,12 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
       formType: determinedFormType,
     };
 
-    // 確保單數 title 徹底從 content 移除
+    // 確保單數 title、versions 與系統時間戳徹底從 content 移除
     delete finalContent.title;
     delete finalContent.versions;
+    delete finalContent.updatedAt;
+    delete finalContent.createdAt;
+    delete finalContent.deletedAt;
 
     // 🌟 核心修正 3：深層清洗過往膨脹的歷史快照，並限制保留最近 20 筆
     const oldContent = (oldEntity.content as any) || {};
@@ -235,7 +241,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
         try {
           const [project, members] = await Promise.all([
             prisma.project.findUnique({ where: { id: oldEntity.projectId }, select: { title: true, ownerId: true } }),
-            prisma.projectMember.findMany({ where: { projectId: oldEntity.projectId }, select: { userId: true } }),
+            prisma.projectMember.findMany({ where: { projectId: oldEntity.projectId, deletedAt: null }, select: { userId: true } }),
           ]);
 
           const recipientIds = new Set(members.map(member => member.userId));

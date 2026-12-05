@@ -2,6 +2,7 @@
 
 import { useMemo, useState, useEffect } from "react";
 import { SettingItem } from "@/lib/mockSettings";
+import { collectSettingsByFormType, getSettingDisplayName } from "@/lib/setting-types";
 import { CalendarConfig, formatFantasyDate } from "@/lib/calendarEngine";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -34,12 +35,21 @@ export default function TimelineView({ allSettings, calendarConfig, filterTarget
   // 檢查當前曆法全域模式是否為標準自動換算
   const isStandardMode = calendarConfig?.mode !== "fantasy_only";
 
-  // 抓取、過濾並排序歷史事件
+  const entityNameMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const group of allSettings) {
+      for (const item of group.items || []) {
+        if (item?.id) {
+          map.set(item.id, getSettingDisplayName(item));
+        }
+      }
+    }
+    return map;
+  }, [allSettings]);
+
+  // 抓取、過濾並排序歷史事件（支援所有事件表單與自訂目錄）
   const sortedEvents = useMemo(() => {
-    const eventGroup = allSettings.find(
-      (g) => g.category === "歷史事件 (Events)" || g.category === "歷史事件" || g.category === "event"
-    );
-    let events = (eventGroup?.items || []) as SettingItem[];
+    let events = collectSettingsByFormType(allSettings, 'event');
     
     // 🌟 核心過濾改動：依據 showAll 開關狀態與 filterTargetId 動態決定資料流
     if (filterTargetId && !showAll) {
@@ -125,10 +135,10 @@ export default function TimelineView({ allSettings, calendarConfig, filterTarget
                             📌 當前編輯項目
                           </Badge>
                         )}
-                        {/* 📍 地點標籤：優先顯示手動地點 customLocation、相容舊欄位 location，或顯示 locationId */}
+                        {/* 📍 地點標籤：優先顯示手動地點 customLocation，再反查 locationId 名稱 */}
                         {(event.customLocation || event.locationId || (event as any).location) && (
                           <Badge variant="secondary" className="text-slate-500 font-medium">
-                            📍 {event.customLocation || (event as any).location || event.locationId}
+                            📍 {event.customLocation || (event.locationId ? (entityNameMap.get(event.locationId) || event.locationId) : (event as any).location)}
                           </Badge>
                         )}
                       </div>
@@ -147,11 +157,19 @@ export default function TimelineView({ allSettings, calendarConfig, filterTarget
                       <div className="mt-4 pt-4 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                         <div className="flex flex-wrap gap-1.5 items-center">
                           <span className="text-xs text-slate-400 font-medium">牽涉對象：</span>
-                          {event.relations.map((rel, idx) => (
-                            <Badge key={idx} variant="outline" className="text-xs font-normal text-slate-600 bg-slate-50">
-                              {rel.targetId} ({rel.type})
-                            </Badge>
-                          ))}
+                          {event.relations.map((rel, idx) => {
+                            const relWithName = rel as { targetId: string; type: string; name?: string; targetName?: string };
+                            const resolvedName =
+                              entityNameMap.get(relWithName.targetId) ||
+                              relWithName.name ||
+                              relWithName.targetName ||
+                              relWithName.targetId;
+                            return (
+                              <Badge key={idx} variant="outline" className="text-xs font-normal text-slate-600 bg-slate-50">
+                                {resolvedName} ({relWithName.type})
+                              </Badge>
+                            );
+                          })}
                         </div>
                         
                         <Button 

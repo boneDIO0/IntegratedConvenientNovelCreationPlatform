@@ -12,8 +12,8 @@ export async function DELETE(request: Request, { params }: VersionParams) {
     const { id, timestamp } = await params;
     const ts = parseInt(timestamp);
 
-    const entity = await prisma.settingEntity.findUnique({
-      where: { id }
+    const entity = await prisma.settingEntity.findFirst({
+      where: { id, deletedAt: null }
     });
 
     if (!entity) {

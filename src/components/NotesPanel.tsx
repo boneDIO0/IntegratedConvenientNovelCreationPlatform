@@ -137,13 +137,19 @@ export function NotesPanel({ projectId, isWidget = false, isEditable = true }: N
     const isSure = window.confirm("載入最新版本將會覆蓋您畫面上尚未存檔的變更，確定要載入嗎？");
     if (isSure) {
       const dbItem = externalUpdate.latestData;
+      const dbContent = dbItem.content && typeof dbItem.content === 'object' ? dbItem.content : {};
       const alignedItem = {
+        ...dbContent,
         ...dbItem,
-        category: selectedNote?.category || 'text_note',
+        name: dbItem.title || dbItem.name || selectedNote?.name || '',
+        description: dbContent.description ?? dbItem.description ?? '',
+        category: dbContent.formType || dbContent.category || selectedNote?.category || 'text_note',
+        updatedAt: dbItem.updatedAt,
+        content: dbItem.content,
       };
       setSelectedNote(alignedItem);
       setExternalUpdate(null);
-      setHasChanges(false); // 載入後清除髒狀態
+      setHasChanges(false);
     }
   };
 
@@ -153,15 +159,17 @@ export function NotesPanel({ projectId, isWidget = false, isEditable = true }: N
       const res = await fetch(`/api/notes/${selectedNote.id}`);
       if (res.ok) {
         const dbItem = await res.json();
-        const dbContent = dbItem.content || {};
+        const dbContent = dbItem.content && typeof dbItem.content === 'object' ? dbItem.content : {};
         setSelectedNote({
-          ...dbItem,
           ...dbContent,
+          ...dbItem,
           name: dbItem.title || dbItem.name,
-          category: dbContent.category || selectedNote.category || 'text_note',
+          description: dbContent.description ?? dbItem.description ?? '',
+          category: dbContent.formType || dbContent.category || selectedNote.category || 'text_note',
+          updatedAt: dbItem.updatedAt,
           content: dbItem.content 
         });
-        setHasChanges(false); // 還原後清除髒狀態
+        setHasChanges(false);
       }
       await fetchNotes();
     } catch (e) {
@@ -195,14 +203,20 @@ export function NotesPanel({ projectId, isWidget = false, isEditable = true }: N
   const handleDeleteNote = async (noteId: string) => {
     if (!confirm("確定要永久刪除這則筆記嗎？")) return;
     try {
-      await fetch(`/api/notes/${noteId}`, { method: 'DELETE' });
+      const res = await fetch(`/api/notes/${noteId}`, { method: 'DELETE' });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        alert(errData.error || "刪除筆記失敗");
+        return;
+      }
       if (selectedNote?.id === noteId) {
         setSelectedNote(null);
-        setHasChanges(false); // 刪除後清除髒狀態
+        setHasChanges(false);
       }
       await fetchNotes();
     } catch (error) {
       console.error(error);
+      alert("刪除筆記失敗，請檢查網路狀態");
     }
   };
 
@@ -297,14 +311,25 @@ export function NotesPanel({ projectId, isWidget = false, isEditable = true }: N
                           setSelectedNote(note);
                           setExternalUpdate(null); 
                           fetch(`/api/notes/${note.id}`)
-                            .then(res => res.json())
+                            .then(res => {
+                              if (!res.ok) throw new Error('讀取筆記失敗');
+                              return res.json();
+                            })
                             .then(fullNote => {
-                               setSelectedNote(prev => ({
-                                  ...prev,
-                                  ...fullNote,
-                                  name: fullNote.title || fullNote.name,
-                                  content: fullNote.content
-                               }));
+                               const fullContent = fullNote.content && typeof fullNote.content === 'object' ? fullNote.content : {};
+                               setSelectedNote(prev => {
+                                 if (!prev || prev.id !== note.id) return prev;
+                                 return {
+                                   ...prev,
+                                   ...fullContent,
+                                   ...fullNote,
+                                   name: fullNote.title || fullNote.name || prev.name,
+                                   description: fullContent.description ?? prev.description ?? '',
+                                   category: fullContent.formType || fullContent.category || prev.category || 'text_note',
+                                   updatedAt: fullNote.updatedAt,
+                                   content: fullNote.content
+                                 };
+                               });
                             })
                             .catch(e => console.error("無法拉取完整筆記:", e));
                         }}

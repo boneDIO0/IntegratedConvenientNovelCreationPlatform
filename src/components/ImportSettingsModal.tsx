@@ -20,8 +20,13 @@ export default function ImportSettingsModal({ currentProjectId, onClose, onSucce
         const res = await fetch('/api/projects');
         if (res.ok) {
           const data = await res.json();
+          const projectList = Array.isArray(data)
+            ? data
+            : Array.isArray(data?.items)
+              ? data.items
+              : [];
           // 過濾掉自己，不讓自己匯入自己
-          setProjects(data.filter((p: any) => p.id !== currentProjectId));
+          setProjects(projectList.filter((p: { id: string }) => p.id !== currentProjectId));
         }
       } catch (error) {
         console.error("無法取得作品列表", error);

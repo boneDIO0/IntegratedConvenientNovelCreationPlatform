@@ -7,6 +7,7 @@ import { useParams } from 'next/navigation';
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { SettingItem } from "@/types";
 import { useEditorUI } from "@/contexts/EditorUIContext";
+import { resolveSettingFormType } from "@/lib/setting-types";
 
 interface SettingsPopoverProps {
   projectId?: string;
@@ -42,7 +43,7 @@ const CATEGORY_ALLOWED_FIELDS: Record<string, string[]> = {
     'parentId', 'climate', 'geography', 'relations', 'description', 'notes'
   ],
   event: [
-    'date', 'location', 'customLocation', 'selectedEraName',
+    'date', 'fantasyDisplay', 'locationId', 'location', 'customLocation', 'selectedEraName',
     'participants', 'impact', 'relations', 'description', 'notes'
   ]
 };
@@ -52,7 +53,7 @@ export function SettingsPopover({ projectId: propProjectId, chapterId: propChapt
   const projectId = propProjectId || (params?.novelId as string) || (params?.projectId as string);
   const chapterId = propChapterId || (params?.chapterId as string);
 
-  const { selectedSettingItem, setSelectedSettingItem } = useEditorUI();
+  const { selectedSettingItem, setSelectedSettingItem, isEditable } = useEditorUI();
 
   const [isOpen, setIsOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -237,7 +238,7 @@ export function SettingsPopover({ projectId: propProjectId, chapterId: propChapt
           const inputName = rawVal.trim();
           
           let matchedFaction = settings.find(
-            s => s.id === inputName || (s.category === 'faction' && s.name.trim().toLowerCase() === inputName.toLowerCase())
+            s => s.id === inputName || (resolveSettingFormType(s) === 'faction' && s.name.trim().toLowerCase() === inputName.toLowerCase())
           );
 
           if (!matchedFaction && projectId) {
@@ -281,6 +282,8 @@ export function SettingsPopover({ projectId: propProjectId, chapterId: propChapt
         }
       }
 
+      if (!isEditable) return;
+
       const updatedItem = {
         ...detailItem,
         content: safeContent,
@@ -290,17 +293,32 @@ export function SettingsPopover({ projectId: propProjectId, chapterId: propChapt
       const res = await fetch(`/api/settings/${detailItem.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...updatedItem, saveVersion: false }),
+        body: JSON.stringify({
+          ...updatedItem,
+          saveVersion: false,
+          expectedUpdatedAt: (detailItem as { updatedAt?: string }).updatedAt ?? null,
+        }),
       });
 
-      if (!res.ok) throw new Error("儲存修改失敗");
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || "儲存修改失敗");
+      }
 
-      setSettings(prev => prev.map(item => item.id === detailItem.id ? (updatedItem as any) : item));
-      setDetailItem(updatedItem as any);
+      const savedEntity = await res.json();
+      const aligned = {
+        ...updatedItem,
+        updatedAt: savedEntity.updatedAt,
+        content: savedEntity.content || safeContent,
+      };
+
+      setSettings(prev => prev.map(item => item.id === detailItem.id ? (aligned as any) : item));
+      setDetailItem(aligned as any);
 
       fetchPopoverSettings();
     } catch (err) {
       console.error("即時儲存欄位出錯:", err);
+      alert(err instanceof Error ? err.message : "儲存修改失敗");
     } finally {
       setIsSavingField(false);
     }
@@ -318,7 +336,7 @@ export function SettingsPopover({ projectId: propProjectId, chapterId: propChapt
       }
 
       const isAssigned = assignedIds.has(item.id);
-      const matchesCategory = activeTab === 'all' || item.category === activeTab;
+      const matchesCategory = activeTab === 'all' || resolveSettingFormType(item) === activeTab;
 
       if (query) {
         return matchesCategory && matchesQuery;
@@ -380,20 +398,19 @@ export function SettingsPopover({ projectId: propProjectId, chapterId: propChapt
   };
 
   const allLocations = useMemo(() => {
-    return settings.filter(s => s.category === 'location' || (s as any).type === 'location');
+    return settings.filter(s => resolveSettingFormType(s) === 'location');
   }, [settings]);
 
   const renderDetailFields = (item: SettingItem) => {
     const rawContent = editingContent;
     const itemAny = item as any;
-    const category = (item.category || itemAny.type || 'custom').toLowerCase();
+    const category = resolveSettingFormType(item);
     const allowedKeys = CATEGORY_ALLOWED_FIELDS[category];
 
-    // 🌟 正確提取 titles：優先取 content.titles 或 item.titles
-    const rawTitles = rawContent.titles || itemAny.titles || (Array.isArray(itemAny.title) ? itemAny.title : undefined);
+    const rawTitles = rawContent.titles !== undefined ? rawContent.titles : (itemAny.titles || (Array.isArray(itemAny.title) ? itemAny.title : undefined));
     const realTitles = Array.isArray(rawTitles)
       ? rawTitles.map(t => String(t).trim()).filter(t => t !== '' && t !== item.name)
-      : (typeof rawTitles === 'string' && rawTitles.trim() !== '' && rawTitles.trim() !== item.name ? [rawTitles.trim()] : []);
+      : (typeof rawTitles === 'string' ? rawTitles : []);
 
     const merged: Record<string, any> = {
       ...itemAny,
@@ -405,14 +422,17 @@ export function SettingsPopover({ projectId: propProjectId, chapterId: propChapt
       'id', 'projectId', 'category', 'formType', 'type', 'versions', 
       'createdAt', 'updatedAt', 'name', 'title', 'deletedAt', 
       'isChapterAssigned', 'isAssigned', 'chapters', 'content',
-      'selectedEraName', 'sortWeight', 'locationId'
+      'selectedEraName', 'sortWeight'
     ];
 
     const entries = Object.entries(merged).filter(([k, v]) => {
       if (excludeKeys.includes(k) || k === 'title') return false;
       if (allowedKeys && !allowedKeys.includes(k)) return false;
-      if (v === undefined || v === null || v === '') return false;
-      if (Array.isArray(v) && v.length === 0) return false;
+      const isBeingEdited = Object.prototype.hasOwnProperty.call(rawContent, k);
+      if (!isBeingEdited) {
+        if (v === undefined || v === null || v === '') return false;
+        if (Array.isArray(v) && v.length === 0) return false;
+      }
       return true;
     });
 
@@ -645,7 +665,7 @@ export function SettingsPopover({ projectId: propProjectId, chapterId: propChapt
                       className="group p-2.5 rounded-xl border border-slate-100 bg-white hover:bg-blue-50/40 hover:border-blue-200 transition-all cursor-pointer flex items-center justify-between shadow-sm hover:shadow-md"
                     >
                       <div className="flex items-center gap-2.5 min-w-0 pr-2">
-                        {activeTab === 'chapter' && (
+                        {activeTab === 'chapter' && isEditable && (
                           <input
                             type="checkbox"
                             checked={isAssigned}
@@ -659,9 +679,9 @@ export function SettingsPopover({ projectId: propProjectId, chapterId: propChapt
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5">
                             <span className={`w-2 h-2 rounded-full flex-shrink-0 ${
-                              item.category === 'character' ? 'bg-blue-500' :
-                              item.category === 'faction' ? 'bg-orange-500' :
-                              item.category === 'location' ? 'bg-purple-500' : 'bg-emerald-500'
+                              resolveSettingFormType(item) === 'character' ? 'bg-blue-500' :
+                              resolveSettingFormType(item) === 'faction' ? 'bg-orange-500' :
+                              resolveSettingFormType(item) === 'location' ? 'bg-purple-500' : 'bg-emerald-500'
                             }`} />
                             
                             <h4 className="text-xs font-bold text-slate-800 truncate group-hover:text-blue-600 transition-colors">

@@ -2,24 +2,33 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth/next'
 import { put } from '@vercel/blob'
 import prisma from '@/lib/prisma'
+import { authOptions } from '@/lib/auth/config'
 import { NOVEL_TAGS, MAX_NOVEL_TAGS } from '@/lib/novelTags'
 
-// 🌟 核心修正 1：全面升級 PATCH 規格，將 params 改為 Promise，並統一變數名稱為 projectId
+const MAX_COVER_BYTES = 5 * 1024 * 1024
+
 export async function PATCH(
-  request: NextRequest, // 建議改用 NextRequest 與 Next.js 最佳實踐對齊
+  request: NextRequest,
   context: { params: Promise<{ projectId: string }> }
 ) {
   try {
-    const session = await getServerSession()
+    const session = await getServerSession(authOptions)
     if (!session || !session.user?.email) {
       return NextResponse.json({ error: '請先登入' }, { status: 401 })
     }
 
-    // 🌟 核心修正 2：用 await 解開非同步的 params，拿到對齊資料夾命名的 projectId
     const { projectId } = await context.params
 
     const user = await prisma.user.findUnique({ where: { email: session.user.email } })
     if (!user) return NextResponse.json({ error: '找不到使用者' }, { status: 404 })
+
+    const existingProject = await prisma.project.findFirst({
+      where: { id: projectId, ownerId: user.id, deletedAt: null },
+      select: { id: true },
+    })
+    if (!existingProject) {
+      return NextResponse.json({ error: '沒有權限修改或專案不存在' }, { status: 403 })
+    }
 
     // 1. 解析 FormData，支援封面圖片上傳
     const formData = await request.formData()
@@ -77,19 +86,26 @@ export async function PATCH(
       }
     }
 
-    // 2. 如果有上傳「新」封面，就存入 Vercel Blob 並更新網址
-    if (coverFile && coverFile.size > 0) { // 加上 size > 0 防止傳入空物件檔案
+    // 2. 驗證權限通過後，再驗證圖片格式與大小並上傳至 Vercel Blob
+    if (coverFile && coverFile.size > 0) {
+      if (!coverFile.type.startsWith('image/')) {
+        return NextResponse.json({ error: '封面僅支援圖片格式' }, { status: 400 })
+      }
+      if (coverFile.size > MAX_COVER_BYTES) {
+        return NextResponse.json({ error: '封面圖片大小不可超過 5MB' }, { status: 400 })
+      }
       const blob = await put(coverFile.name, coverFile, {
         access: 'public',
+        addRandomSuffix: true,
       })
       updateData.coverUrl = blob.url
     }
 
     // 3. 寫入資料庫
     const updatedProject = await prisma.project.update({
-      where: { 
-        id: projectId,    // 🌟 核心修正 3：將原本的 params.id 修正為 projectId
-        ownerId: user.id  // 確保只能修改自己的作品，這點權限防禦寫得很棒！
+      where: {
+        id: projectId,
+        ownerId: user.id,
       },
       data: updateData
     })
@@ -103,11 +119,11 @@ export async function PATCH(
 
 // 🗑️ 刪除：把小說丟進垃圾桶 (軟刪除)
 export async function DELETE(
-  request: NextRequest, // 統一改用 NextRequest 型別
+  request: NextRequest,
   context: { params: Promise<{ projectId: string }> }
 ) {
   try {
-    const session = await getServerSession()
+    const session = await getServerSession(authOptions)
     if (!session || !session.user?.email) {
       return NextResponse.json({ error: '請先登入' }, { status: 401 })
     }
@@ -116,9 +132,8 @@ export async function DELETE(
     const user = await prisma.user.findUnique({ where: { email: session.user.email } })
     if (!user) return new NextResponse("找不到使用者", { status: 404 })
 
-    // 這裡用「軟刪除」，也就是打上 deletedAt 的時間戳記，而不是直接從資料庫抹除
     const result = await prisma.project.updateMany({
-      where: { id: projectId, ownerId: user.id },
+      where: { id: projectId, ownerId: user.id, deletedAt: null },
       data: { deletedAt: new Date() }
     })
 

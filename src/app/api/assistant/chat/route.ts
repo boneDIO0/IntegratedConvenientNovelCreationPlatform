@@ -102,43 +102,43 @@ export async function POST(req: Request) {
             }).join('\n');
           }
 
-          // 2b. 檢索筆記與大綱 (note_entities) - 嚴格遵守底層 snake_case
-         
+          // 2b. 檢索筆記與大綱 (note_entities)
+        }
+
+        const matchedNotes: any[] = await prisma.$queryRaw`
+          SELECT "title", "content" 
+          FROM "note_entities" 
+          WHERE "project_id" = ${projectId}::uuid 
+            AND "deleted_at" IS NULL
+          ORDER BY "updated_at" DESC
+          LIMIT 2;
+        `;
+
+        if (matchedNotes && matchedNotes.length > 0) {
+          nContext = matchedNotes.map((note, index) => {
+            let noteBody = "";
+            const c = note.content;
+
+            // 解析 versions 歷史，抓取 timestamp 最新那一版
+            if (c && typeof c === 'object' && Array.isArray(c.versions) && c.versions.length > 0) {
+              const latest = [...c.versions].sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))[0];
+              noteBody = latest?.content?.description || c.description || "";
+            } else if (c && typeof c === 'object') {
+              noteBody = c.description || JSON.stringify(c);
+            } else {
+              noteBody = String(c || "");
+            }
+
+            // 清洗 HTML 標籤轉成純文字給 AI 看
+            const cleanBody = noteBody.replace(/<[^>]*>?/gm, '').trim();
+            return `[相關筆記/大綱 ${index + 1} - ${note.title}]:${cleanBody}`;
+          }).filter(Boolean).join('\n');
         }
       } catch (err: any) {
         const safeMsg = err?.message || (typeof err === 'string' ? err : "未知檢索異常");
         console.error(`⚠️ RAG 檢索失敗，採取降級對話: ${safeMsg}`);
       }
     }
-     const matchedNotes: any[] = await prisma.$queryRaw`
-            SELECT "title", "content" 
-            FROM "note_entities" 
-            WHERE "project_id" = ${projectId}::uuid 
-              AND "deleted_at" IS NULL
-              ORDER BY "updated_at" DESC
-            LIMIT 2;
-          `;
-
-          if (matchedNotes && matchedNotes.length > 0) {
-            nContext = matchedNotes.map((note, index) => {
-              let noteBody = "";
-              const c = note.content;
-
-              // 解析 versions 歷史，抓取 timestamp 最新那一版
-              if (c && typeof c === 'object' && Array.isArray(c.versions) && c.versions.length > 0) {
-                const latest = [...c.versions].sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))[0];
-                noteBody = latest?.content?.description || c.description || "";
-              } else if (c && typeof c === 'object') {
-                noteBody = c.description || JSON.stringify(c);
-              } else {
-                noteBody = String(c || "");
-              }
-
-              // 清洗 HTML 標籤轉成純文字給 AI 看
-              const cleanBody = noteBody.replace(/<[^>]*>?/gm, '').trim();
-              return `[相關筆記/大綱 ${index + 1} - ${note.title}]:${cleanBody}`;
-            }).filter(Boolean).join('\n');
-          }
 
     // 🚀 3. 組裝 System Instruction (加上輸出規範)
     let systemInstruction = `你是一位經驗豐富、富有想像力且說話幽默親切的小說寫作顧問與靈感夥伴。
@@ -174,15 +174,20 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: '後端未設定 GEMINI_API_KEY' }, { status: 500 });
     }
 
-    // 🚀 5. 設定模型降級清單 (從聰明/主要 -> 輕量/備用)
+    // 🚀 5. 設定模型降級白名單清單，僅允許合法模型避免 URL 注入與任意高價模型濫用
     const MODEL_CASCADE = [
       'gemini-2.5-flash',
       'gemini-2.0-flash',
       'gemini-1.5-flash',
-    ];
+    ] as const;
 
-    // 以前端指定模型優先，並剔除重複項目組成嘗試鏈
-    const candidateModels = Array.from(new Set([modelName || 'gemini-2.5-flash', ...MODEL_CASCADE]));
+    const requestedModel =
+      typeof modelName === 'string' &&
+      (MODEL_CASCADE as readonly string[]).includes(modelName)
+        ? modelName
+        : MODEL_CASCADE[0];
+
+    const candidateModels = Array.from(new Set([requestedModel, ...MODEL_CASCADE]));
 
     const geminiContents = history.map((msg: any) => ({
       role: msg.role === 'assistant' ? 'model' : 'user',

@@ -162,6 +162,9 @@ export default function ActStructureForm({ item, onSave, onRefresh, onDirty, isE
         setShowHistory(false);
         await onRefresh();
         alert("🎉 大綱已成功還原！");
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        alert(errData.error || "還原失敗，請稍後再試");
       }
     } catch (e) {
       console.error(e);
@@ -178,9 +181,13 @@ export default function ActStructureForm({ item, onSave, onRefresh, onDirty, isE
       });
       if (res.ok) {
         await onRefresh();
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        alert(errData.error || "刪除版本失敗");
       }
     } catch (e) {
       console.error(e);
+      alert("刪除版本失敗，請檢查網路狀態");
     }
   };
 

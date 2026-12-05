@@ -21,10 +21,13 @@ export default function TextNoteForm({ item, onSave, onRefresh, onDirty, isEdita
   const [showHistory, setShowHistory] = useState(false);
   const versions = (item as any).versions || (item as any).content?.versions || [];
 
+  const resolvedDescription =
+    item.description ?? ((item as { content?: { description?: string } }).content?.description) ?? "";
+
   // 初始化 Tiptap 編輯器
   const editor = useEditor({
     extensions: [StarterKit],
-    content: item.description || "",
+    content: resolvedDescription,
     editable: isEditable,
     immediatelyRender: false,
     onUpdate: ({ editor: currentEditor }) => {
@@ -42,11 +45,11 @@ export default function TextNoteForm({ item, onSave, onRefresh, onDirty, isEdita
 
   // 當選擇的 item 改變時，同步更新標題與編輯器內容
   useEffect(() => {
-    setTitle(item.name || "");
-    if (editor && item.description !== editor.getHTML()) {
-      editor.commands.setContent(item.description || "");
+    setTitle(item.name || (item as { title?: string }).title || "");
+    if (editor && resolvedDescription !== editor.getHTML()) {
+      editor.commands.setContent(resolvedDescription, { emitUpdate: false });
     }
-  }, [item, editor]);
+  }, [item, editor, resolvedDescription]);
 
   // 監聽權限變化，鎖死或解鎖編輯器
   useEffect(() => {
@@ -88,6 +91,9 @@ export default function TextNoteForm({ item, onSave, onRefresh, onDirty, isEdita
         setShowHistory(false);
         await onRefresh();
         alert("🎉 筆記已成功還原！");
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        alert(errData.error || "還原失敗，請稍後再試");
       }
     } catch (e) {
       console.error(e);
@@ -104,9 +110,13 @@ export default function TextNoteForm({ item, onSave, onRefresh, onDirty, isEdita
       });
       if (res.ok) {
         await onRefresh();
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        alert(errData.error || "刪除版本失敗");
       }
     } catch (e) {
       console.error(e);
+      alert("刪除版本失敗，請檢查網路狀態");
     }
   };
 

@@ -38,7 +38,9 @@ export function VersionsPanel() {
   const fetchDocs = async () => {
     try {
       const res = await fetch('/api/documents');
+      if (!res.ok) return;
       const data = await res.json();
+      if (!Array.isArray(data)) return;
       setDocs(data);
       if (data.length > 0 && !currentDoc) {
         loadDoc(data[0].id);
@@ -51,6 +53,7 @@ export function VersionsPanel() {
   const loadDoc = async (id: string) => {
     try {
       const res = await fetch(`/api/documents/${id}`);
+      if (!res.ok) return;
       const data = await res.json();
       setCurrentDoc(data);
     } catch (err) {
@@ -65,9 +68,9 @@ export function VersionsPanel() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title: 'New Story' })
       });
+      if (!res.ok) return;
       const newDoc = await res.json();
       setDocs([...docs, { id: newDoc.id, title: newDoc.title }]);
-      console.log('create: ', newDoc);
       setCurrentDoc(newDoc);
     } catch (err) {
       console.error('Failed to create document', err);
@@ -77,7 +80,8 @@ export function VersionsPanel() {
   const deleteDoc = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
     try {
-      await fetch(`/api/documents/${id}`, { method: 'DELETE' });
+      const res = await fetch(`/api/documents/${id}`, { method: 'DELETE' });
+      if (!res.ok) return;
       const newDocs = docs.filter(d => d.id !== id);
       setDocs(newDocs);
       if (currentDoc?.id === id) {
@@ -92,6 +96,7 @@ export function VersionsPanel() {
   const saveDoc = async (content: any) => {
     if (!currentDoc) return;
     setIsSaving(true);
+    setCurrentDoc((prev) => (prev ? { ...prev, content } : null));
     try {
       await fetch(`/api/documents/${currentDoc.id}`, {
         method: 'PUT',
@@ -114,6 +119,7 @@ export function VersionsPanel() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...currentDoc, saveVersion: true })
       });
+      if (!res.ok) return;
       const updatedDoc = await res.json();
       setCurrentDoc(updatedDoc);
     } catch (err) {
@@ -133,6 +139,7 @@ export function VersionsPanel() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ timestamp })
       });
+      if (!res.ok) return;
       const updatedDoc = await res.json();
       setCurrentDoc(updatedDoc);
       setIsHistoryOpen(false);
@@ -291,7 +298,7 @@ export function VersionsPanel() {
                     {new Date(version.timestamp).toLocaleString()}
                   </span>
                   <span className="text-xs text-slate-400 mt-1">
-                    {version.content.blocks?.length || 0} 個區塊
+                    {version.content?.blocks?.length || 0} 個區塊
                   </span>
                 </div>
                 <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">

@@ -1,16 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth/config";
-import { SettingItem } from "@/types";
+import { verifyProjectAccess } from "@/lib/auth-utils";
+import { PROJECT_ROLES } from "@/lib/roles";
 
 export async function POST(req: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session?.user) {
-      return NextResponse.json({ error: "未授權存取" }, { status: 401 });
-    }
-
     const body = await req.json();
     const { projectId, text, limit = 5 } = body;
 
@@ -21,23 +15,26 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const auth = await verifyProjectAccess(projectId, [
+      PROJECT_ROLES.OWNER,
+      PROJECT_ROLES.EDITOR,
+      PROJECT_ROLES.VIEWER,
+    ]);
+    if (!auth.isAuthorized) {
+      return NextResponse.json({ error: auth.error }, { status: auth.status });
+    }
+
     const queryText = text.trim();
     if (queryText.length === 0) {
       return NextResponse.json({ matches: [] });
     }
 
-    // 1. 動態相容 Prisma 模型查詢 (相容 prisma.setting 或 prisma.settingItem)
-    const settingDelegate = (prisma as any).setting || (prisma as any).settingItem;
-    
-    let rawItems: any[] = [];
-    if (settingDelegate) {
-      rawItems = await settingDelegate.findMany({
-        where: {
-          projectId: projectId,
-          deletedAt: null,
-        },
-      });
-    }
+    const rawItems = await prisma.settingEntity.findMany({
+      where: {
+        projectId: projectId,
+        deletedAt: null,
+      },
+    });
 
     const lowerQuery = queryText.toLowerCase();
 

@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { SettingItem } from "@/types"
 import { useState, useEffect } from "react" 
+import { collectSettingsByFormType } from "@/lib/setting-types"
 
 interface ItemFormProps {
   item: SettingItem;
@@ -36,16 +37,10 @@ export default function ItemForm({ item, allSettings, onSave, onDirty }: ItemFor
   );
   const [isSaving, setIsSaving] = useState(false);
 
-  // 2. 角色與組織清單解析
-  const availableCharacters = allSettings?.find((c: any) => {
-    const cat = (c.category || c.categoryName || "").toLowerCase();
-    return cat.includes("character") || cat.includes("人物") || cat.includes("角色");
-  })?.items || [];
+  // 2. 角色與組織清單解析（相容切換 formType 與自訂目錄）
+  const availableCharacters = collectSettingsByFormType(allSettings, 'character');
 
-  const availableFactions = allSettings?.find((c: any) => {
-    const cat = (c.category || c.categoryName || "").toLowerCase();
-    return cat.includes("faction") || cat.includes("組織") || cat.includes("陣營");
-  })?.items || [];
+  const availableFactions = collectSettingsByFormType(allSettings, 'faction');
 
   // 3. 監聽傳入 item 變更，立即同步表單欄位
   useEffect(() => {

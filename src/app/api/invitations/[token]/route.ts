@@ -20,7 +20,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       where: { token },
       include: {
         project: {
-          select: { title: true, coverUrl: true } // 讓前端可以顯示專案名稱和封面
+          select: { title: true, coverUrl: true, deletedAt: true }
         },
         inviter: {
           select: { name: true, image: true } // 讓前端可以顯示是誰邀請的
@@ -28,8 +28,8 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       }
     });
 
-    if (!invitation) {
-      return NextResponse.json({ error: '找不到此邀請連結，請確認網址是否完整' }, { status: 404 });
+    if (!invitation || invitation.project.deletedAt) {
+      return NextResponse.json({ error: '找不到此邀請連結，或對應專案已刪除' }, { status: 404 });
     }
 
     // 邀請連結與 QR Code 在有效期限內可重複供多人使用，僅檢查是否過期

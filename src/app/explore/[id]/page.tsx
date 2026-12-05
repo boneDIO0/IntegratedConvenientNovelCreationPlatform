@@ -50,6 +50,7 @@ export default function PublicNovelDetailPage() {
         }
         const data = await res.json()
         setNovel(data)
+        setUserRole(data?.isOwner ? 'OWNER' : 'VIEWER')
       } catch (err: any) {
         setError(err.message)
       } finally {

@@ -92,17 +92,17 @@ export default function CalendarConfigForm({ projectId, initialConfig, isEditabl
   };
 
   const saveCalendarConfigDirectly = async (payload: CalendarConfig) => {
-    try {
-      const res = await fetch(`/api/projects/${projectId}/calendar`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      if (!res.ok) throw new Error("同步曆法失敗");
-      onSaveSuccess(payload); 
-    } catch (err) {
-      console.error("曆法即時同步出錯:", err);
+    const res = await fetch(`/api/projects/${projectId}/calendar`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.message || errData.error || "同步曆法失敗");
     }
+    const resJson = await res.json().catch(() => null);
+    onSaveSuccess(resJson?.data || payload);
   };
 
   const handleAddEra = () => {
@@ -202,10 +202,9 @@ export default function CalendarConfigForm({ projectId, initialConfig, isEditabl
               disabled={!isEditable} 
               name="calendarMode" 
               checked={mode === 'standard'} 
-              onChange={async () => { 
+              onChange={() => { 
                 setMode('standard'); 
                 onDirty?.(); 
-                await saveCalendarConfigDirectly({ mode: 'standard', eras });
               }}
               className="mt-0.5 h-4 w-4 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
             />
@@ -221,10 +220,9 @@ export default function CalendarConfigForm({ projectId, initialConfig, isEditabl
               disabled={!isEditable} 
               name="calendarMode" 
               checked={mode === 'fantasy_only'} 
-              onChange={async () => { 
+              onChange={() => { 
                 setMode('fantasy_only'); 
                 onDirty?.(); 
-                await saveCalendarConfigDirectly({ mode: 'fantasy_only', eras });
               }} 
               className="mt-0.5 h-4 w-4 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
             />

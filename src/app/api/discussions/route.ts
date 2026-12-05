@@ -7,6 +7,12 @@ import { verifyProjectAccess } from "@/lib/auth-utils";
 import { PROJECT_ROLES } from "@/lib/roles";
 import { rateLimiter } from '@/lib/rate-limit';
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function stripHtmlTags(html: string): string {
+  return html.replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
 // 讀取留言 (GET)
 export async function GET(request: Request) {
   try {
@@ -32,6 +38,8 @@ export async function GET(request: Request) {
       return NextResponse.json({ status: "error", message: "無權限查看此專案的留言" }, { status: 403 });
     }
 
+    const isChapterUuid = channelId !== 'general' && UUID_REGEX.test(channelId);
+
     const [messages, project, chapter] = await Promise.all([
       prisma.projectMessages.findMany({
         where: { projectId: projectId, channelId: channelId },
@@ -47,13 +55,13 @@ export async function GET(request: Request) {
           }
         }
       }),
-      prisma.project.findUnique({
-        where: { id: projectId },
+      prisma.project.findFirst({
+        where: { id: projectId, deletedAt: null },
         select: { title: true }
       }),
-      channelId !== 'general' 
-        ? prisma.chapter.findUnique({
-            where: { id: channelId },
+      isChapterUuid
+        ? prisma.chapter.findFirst({
+            where: { id: channelId, projectId: projectId, deletedAt: null },
             select: { title: true }
           })
         : Promise.resolve(null)
@@ -64,7 +72,8 @@ export async function GET(request: Request) {
       data: messages,
       meta: {
         projectTitle: project?.title || '未知作品',
-        chapterTitle: chapter?.title || null // 如果是 null 代表是在 general 總討論區
+        chapterTitle: chapter?.title || null,
+        currentUserRole: access.role || 'VIEWER',
       }
     }, { status: 200 });
   } catch (error) {
@@ -75,7 +84,6 @@ export async function GET(request: Request) {
 // 新增留言 (POST)
 export async function POST(request: Request) {
   try {
-    // 同個 IP 每 60 秒最多只能發送 10 則留言
     const rateLimitResult = await rateLimiter(request, {
       limit: 10,
       windowSeconds: 60
@@ -97,10 +105,12 @@ export async function POST(request: Request) {
     }
 
     const body = await request.json();
+    const targetChannelId = typeof body.channelId === 'string' && body.channelId.trim() ? body.channelId.trim() : 'general';
+    const plainText = typeof body.content === 'string' ? stripHtmlTags(body.content) : '';
 
-    if (!body.content || !body.projectId) {
+    if (!plainText || !body.projectId) {
       return NextResponse.json(
-        { status: "error", message: "留言失敗：缺少必要資訊" },
+        { status: "error", message: "留言失敗：內容不能為空或缺少必要資訊" },
         { status: 400 }
       );
     }
@@ -114,46 +124,80 @@ export async function POST(request: Request) {
       return NextResponse.json({ status: "error", message: "無權限在此專案留言" }, { status: 403 });
     }
 
-    // 將 @ALL 替換為實際的 UUID 陣列
-    let finalMentions = body.mentions && Array.isArray(body.mentions) ? [...body.mentions] : [];
-    if (finalMentions.includes('ALL')) {
-      const allMembers = await prisma.projectMember.findMany({
-        where: { projectId: body.projectId },
-        select: { userId: true }
+    // 驗證 referencedMessageId 必須屬於同專案與同頻道，防止跨專案/跨頻道外洩訊息
+    let safeReferencedMessageId: string | null = null;
+    if (body.referencedMessageId) {
+      const refMsg = await prisma.projectMessages.findFirst({
+        where: {
+          id: body.referencedMessageId,
+          projectId: body.projectId,
+          channelId: targetChannelId,
+        },
+        select: { id: true },
       });
-      // 移除 'ALL' 字串，換成所有成員的真實 ID
-      finalMentions = finalMentions.filter(id => id !== 'ALL');
-      const allUserIds = allMembers.map(m => m.userId);
-      finalMentions = Array.from(new Set([...finalMentions, ...allUserIds])); // 去除重複
+      if (!refMsg) {
+        return NextResponse.json(
+          { status: "error", message: "引用的回覆訊息不存在或不屬於此討論頻道" },
+          { status: 400 }
+        );
+      }
+      safeReferencedMessageId = refMsg.id;
     }
-    
+
+    // 撈取此專案有效成員名單，嚴格過濾 @mentions 避免濫發通知給非成員
+    const [project, allMembers] = await Promise.all([
+      prisma.project.findFirst({
+        where: { id: body.projectId, deletedAt: null },
+        select: { title: true, ownerId: true },
+      }),
+      prisma.projectMember.findMany({
+        where: { projectId: body.projectId, deletedAt: null },
+        select: { userId: true },
+      }),
+    ]);
+
+    const allowedMemberIds = new Set<string>(allMembers.map((m) => m.userId));
+    if (project?.ownerId) allowedMemberIds.add(project.ownerId);
+
+    const rawMentions: string[] = Array.isArray(body.mentions)
+      ? body.mentions.filter((m: unknown): m is string => typeof m === 'string')
+      : [];
+
+    let finalMentions: string[] = [];
+    if (rawMentions.includes('ALL')) {
+      finalMentions = Array.from(allowedMemberIds);
+    } else {
+      finalMentions = Array.from(new Set(rawMentions.filter((id) => allowedMemberIds.has(id))));
+    }
+
     const newMessage = await prisma.projectMessages.create({
       data: {
         content: body.content,
         projectId: body.projectId,
         authorId: session.user.id,
-        channelId: body.channelId || 'general',
-        referencedMessageId: body.referencedMessageId || null, 
+        channelId: targetChannelId,
+        referencedMessageId: safeReferencedMessageId,
         mentions: finalMentions,
       }
     });
 
-    const targetRecipientIds = finalMentions.filter(id => id !== session.user.id);
+    const targetRecipientIds = finalMentions.filter((id) => id !== session.user.id);
 
-    // 新增通知給被標註的人
     if (targetRecipientIds.length > 0) {
-      const [project, actor] = await Promise.all([
-        prisma.project.findUnique({ where: { id: body.projectId }, select: { title: true } }),
-        prisma.user.findUnique({ where: { id: session.user.id }, select: { name: true } })
-      ]);
+      const actor = await prisma.user.findUnique({
+        where: { id: session.user.id },
+        select: { name: true },
+      });
 
       const projectName = project?.title || '專案';
       const actorName = actor?.name || '某人';
-      
-      const isChapter = body.channelId && body.channelId !== 'general';
-      const linkUrl = isChapter 
-        ? `/novel_list/${body.projectId}/editor/${body.channelId}`
-        : `/novel_list/${body.projectId}/discussions`;
+
+      const isChapter = targetChannelId !== 'general' && UUID_REGEX.test(targetChannelId);
+      const linkUrl = isChapter
+        ? `/novel_list/${body.projectId}/editor/${targetChannelId}`
+        : `/discussions?novelId=${body.projectId}&channelId=general`;
+
+      const previewSnippet = plainText.length > 80 ? `${plainText.slice(0, 80)}…` : plainText;
 
       const notificationsToCreate = targetRecipientIds.map((recipientId: string) => ({
         recipientId: recipientId,
@@ -161,7 +205,7 @@ export async function POST(request: Request) {
         type: 'MENTION' as const,
         projectId: body.projectId,
         targetId: newMessage.id,
-        message: `${actorName} 在《${projectName}》的討論區提到了你：「${body.content}」`,
+        message: `${actorName} 在《${projectName}》的討論區提到了你：「${previewSnippet}」`,
         link: linkUrl
       }));
 

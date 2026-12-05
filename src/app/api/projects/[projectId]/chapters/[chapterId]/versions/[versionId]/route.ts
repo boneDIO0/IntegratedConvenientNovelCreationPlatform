@@ -30,28 +30,38 @@ export async function POST(request: Request, { params }: RouteParams) {
       return NextResponse.json({ error: auth.error }, { status: auth.status });
     }
 
-    // 1. 在資料庫中精準撈出該筆 Checkpoint 的歷史快照
-    const checkpoint = await prisma.checkpoint.findFirst({
-      where: {
-        id: versionId,
-        targetId: chapterId,
-        targetType: {
-          equals: 'CHAPTER',
-          mode: 'insensitive'
+    // 1. 驗證章節與 Checkpoint 皆屬於此專案且未軟刪除（防止跨專案 IDOR）
+    const [currentChapter, checkpoint] = await Promise.all([
+      prisma.chapter.findFirst({
+        where: { id: chapterId, projectId, deletedAt: null },
+        select: { id: true, title: true, updatedAt: true }
+      }),
+      prisma.checkpoint.findFirst({
+        where: {
+          id: versionId,
+          projectId,
+          targetId: chapterId,
+          targetType: {
+            equals: 'CHAPTER',
+            mode: 'insensitive'
+          }
         }
-      }
-    });
+      })
+    ]);
+
+    if (!currentChapter) {
+      return NextResponse.json({ error: '找不到此專案下的對應章節' }, { status: 404 });
+    }
 
     if (!checkpoint) {
       return NextResponse.json({ error: '找不到該筆歷史版本紀錄，無法還原' }, { status: 404 });
     }
 
-    // 準備通知所需的關聯資料
-    const [project, actor, members, currentChapter] = await Promise.all([
-      prisma.project.findUnique({ where: { id: projectId }, select: { title: true, ownerId: true } }),
+    // 準備通知所需的關聯資料（排除已軟刪除成員）
+    const [project, actor, members] = await Promise.all([
+      prisma.project.findFirst({ where: { id: projectId, deletedAt: null }, select: { title: true, ownerId: true } }),
       prisma.user.findUnique({ where: { id: auth.userId }, select: { name: true } }),
-      prisma.projectMember.findMany({ where: { projectId: projectId }, select: { userId: true } }),
-      prisma.chapter.findUnique({ where: { id: chapterId }, select: { title: true, updatedAt: true } })
+      prisma.projectMember.findMany({ where: { projectId: projectId, deletedAt: null }, select: { userId: true } }),
     ]);
 
     const projectName = project?.title || '未知專案';
@@ -135,10 +145,11 @@ export async function DELETE(request: Request, { params }: RouteParams) {
       return NextResponse.json({ error: auth.error }, { status: auth.status });
     }
 
-    // 1. 檢查該快照是否存在於此章節
+    // 1. 檢查該快照是否屬於此專案與此章節
     const checkpoint = await prisma.checkpoint.findFirst({
       where: {
         id: versionId,
+        projectId,
         targetId: chapterId,
         targetType: {
           equals: 'CHAPTER',
@@ -151,18 +162,16 @@ export async function DELETE(request: Request, { params }: RouteParams) {
       return NextResponse.json({ error: '找不到該筆版本紀錄' }, { status: 404 });
     }
 
-    // 2. 🌟 自行維護 Git 鏈狀結構（保留你優秀的原生代碼，防止歷史鏈條斷掉）：
-    if (checkpoint.parentId) {
-      await prisma.checkpoint.updateMany({
+    // 2. 維護鏈狀結構並清除根節點子參照，避免外鍵約束導致 500 崩潰
+    await prisma.$transaction([
+      prisma.checkpoint.updateMany({
         where: { parentId: versionId },
-        data: { parentId: checkpoint.parentId }
-      });
-    }
-
-    // 3. 從資料庫中刪除該筆 Checkpoint 歷史
-    await prisma.checkpoint.delete({
-      where: { id: versionId }
-    });
+        data: { parentId: checkpoint.parentId ?? null }
+      }),
+      prisma.checkpoint.delete({
+        where: { id: versionId }
+      })
+    ]);
 
     // 4. RESTful 規範修正：原本回傳 204 No Content 雖然標準，但前端 fetch 如果用 res.json() 會解構失敗
     // 為了配合前端側邊欄順利執行，我們改成回傳一個 200 成功 JSON 物件

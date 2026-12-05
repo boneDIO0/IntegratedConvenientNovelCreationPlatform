@@ -24,6 +24,10 @@ interface MemberItem {
   display: string;
 }
 
+function stripHtmlToPlainText(html: string): string {
+  return html.replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
 export function DiscussionBoard({ 
   projectId, 
   channelId = 'general', 
@@ -32,7 +36,8 @@ export function DiscussionBoard({
   isWidget = false
 }: DiscussionBoardProps) {
   const { data: session } = useSession();
-  const normalizedUserRole = currentUserRole?.toUpperCase() || 'VIEWER';
+  const [serverRole, setServerRole] = useState<string | null>(null);
+  const normalizedUserRole = (currentUserRole || serverRole || 'VIEWER').toUpperCase();
   const apiBaseUrl = mode === 'public' ? '/api/public/discussions' : '/api/discussions';
 
   /* 建立狀態儲存使用者的輸入和 API 的回應
@@ -59,6 +64,9 @@ export function DiscussionBoard({
           projectTitle: json.meta.projectTitle,
           chapterTitle: json.meta.chapterTitle
         });
+        if (json.meta.currentUserRole) {
+          setServerRole(String(json.meta.currentUserRole));
+        }
       }
     } catch (error) {
       console.error('抓取留言失敗', error);
@@ -97,10 +105,12 @@ export function DiscussionBoard({
     return () => clearInterval(pollingInterval);
   }, [projectId, channelId, apiBaseUrl]);
 
+  const hasContent = stripHtmlToPlainText(content).length > 0;
+  const hasEditContent = stripHtmlToPlainText(editContent).length > 0;
+
   // 將資料給後端 API
   const handleSubmit = async () => {
-    // 防呆: 如果什麼都沒打就不理他
-    if (!content.trim()) return; 
+    if (!hasContent) return;
 
     if (!session?.user?.id) {
       alert("請先登入才能留言！");
@@ -157,7 +167,7 @@ export function DiscussionBoard({
 
   // 發送更新指令給後端
   const handleUpdate = async (id: string) => {
-    if (!editContent.trim()) return;
+    if (!hasEditContent) return;
     
     const mentionRegex = /data-id="([^"]+)"/g;
     const extractedMentions = [];
@@ -174,11 +184,14 @@ export function DiscussionBoard({
         body: JSON.stringify({ content: editContent, mentions: uniqueMentions }), 
       });
       if (res.ok) {
-        setEditingId(null); // 關閉留言編輯模式
+        setEditingId(null);
         fetchMessages();
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        alert(`編輯失敗: ${errData.message || errData.error || '請稍後再試'}`);
       }
-    } catch (error) {
-      alert ('編輯過程發生錯誤')
+    } catch {
+      alert('編輯過程發生錯誤');
     }
   }
 
@@ -187,12 +200,15 @@ export function DiscussionBoard({
     if (!window.confirm('確認要刪除這則留言嗎？這項操作將無法復原！')) return;
 
     try{
-      const res = await fetch(`${apiBaseUrl}/${id}`, { method: 'DELETE'}, );
+      const res = await fetch(`${apiBaseUrl}/${id}`, { method: 'DELETE' });
       if (res.ok) {
         setMessages((prevMessages) => prevMessages.filter((msg) => msg.id !== id));
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        alert(`刪除失敗: ${errData.message || errData.error || '權限不足或伺服器錯誤'}`);
       }
-    } catch (error) {
-      alert('刪除過程發生錯誤')
+    } catch {
+      alert('刪除過程發生錯誤');
     }
   }
 
@@ -230,7 +246,7 @@ export function DiscussionBoard({
           <div className="mb-3 flex items-start justify-between bg-indigo-50 border border-indigo-100 rounded-lg p-3 text-sm text-indigo-800 animate-in fade-in slide-in-from-top-2">
             <div>
               <span className="font-bold mr-2">正在回覆 {replyingTo.users?.name || '未知使用者'}：</span>
-              <span className="text-indigo-600 line-clamp-1">{replyingTo.content}</span>
+              <span className="text-indigo-600 line-clamp-1">{stripHtmlToPlainText(replyingTo.content)}</span>
             </div>
             <button 
               onClick={() => setReplyingTo(null)}
@@ -246,15 +262,19 @@ export function DiscussionBoard({
           <CommentEditor
             value={content}
             onChange={(html: string) => setContent(html)}
-            members={projectMembers.length > 0 ? projectMembers : [{ id: 'loading', display: '載入成員中...' }]}
-            placeholder={replyingTo ? "寫下你的回覆... (輸入 @ 可標記成員)" : "在這裡暢所欲言... (輸入 @ 可標記成員)"}
+            members={mode === 'public' ? [] : projectMembers}
+            placeholder={
+              mode === 'public'
+                ? (replyingTo ? "寫下你的回覆..." : "分享你的閱讀心得...")
+                : (replyingTo ? "寫下你的回覆... (輸入 @ 可標記成員)" : "在這裡暢所欲言... (輸入 @ 可標記成員)")
+            }
             disabled={isLoading}
             minHeight={isWidget ? "60px" : "96px"}
           />
         </div>
 
         <div className="flex justify-end">
-          <Button size={isWidget ? "sm" : "default"} onClick={handleSubmit} disabled={isLoading || !content.trim()}>
+          <Button size={isWidget ? "sm" : "default"} onClick={handleSubmit} disabled={isLoading || !hasContent}>
             {isLoading ? '傳送中...' : '發布留言'}
           </Button>
         </div>
@@ -282,7 +302,7 @@ export function DiscussionBoard({
             // 判斷這則留言是否有回覆其他人
             const parentMsg = msg.projectMessages;
 
-            const authorRoleBadge = msg.users?.role;
+            const authorRoleBadge = msg.users?.role?.toUpperCase();
 
             return (
               <div key={msg.id} className={cn("border rounded-lg bg-gray-50", isWidget ? "p-3" : "p-4")}>
@@ -291,7 +311,7 @@ export function DiscussionBoard({
                   <div className="mb-3 sm:ml-11 flex flex-wrap items-center gap-2 text-xs text-slate-500 bg-slate-50 p-2 rounded-md border border-slate-100">
                     <Reply size={14} className="text-slate-400 shrink-0 transform scale-x-[-1]" />
                     <span className="font-semibold shrink-0">回覆 {parentMsg.users?.name || '某人'}:</span>
-                    <span className="truncate opacity-80">{parentMsg.content}</span>
+                    <span className="truncate opacity-80">{stripHtmlToPlainText(parentMsg.content)}</span>
                   </div>
                 )}
 
@@ -377,15 +397,19 @@ export function DiscussionBoard({
                       <CommentEditor
                         value={editContent}
                         onChange={(html: string) => setEditContent(html)}
-                        members={projectMembers.length > 0 ? projectMembers : [{ id: 'loading', display: '載入成員中...' }]}
-                        placeholder={replyingTo ? "寫下你的回覆... (輸入 @ 可標記成員)" : "在這裡暢所欲言... (輸入 @ 可標記成員)"}
+                        members={mode === 'public' ? [] : projectMembers}
+                        placeholder={
+                          mode === 'public'
+                            ? "編輯你的評論..."
+                            : "編輯留言... (輸入 @ 可標記成員)"
+                        }
                         disabled={isLoading}
                         minHeight={isWidget ? "60px" : "96px"}
                       />
                     </div>
                     <div className="flex justify-end gap-2">
                       <Button size="xs" variant="ghost" onClick={() => setEditingId(null)}>取消</Button>
-                      <Button size="xs" onClick={() => handleUpdate(msg.id)} disabled={!editContent.trim()}>儲存</Button>
+                      <Button size="xs" onClick={() => handleUpdate(msg.id)} disabled={!hasEditContent}>儲存</Button>
                     </div>
                   </div>
                 ) : (

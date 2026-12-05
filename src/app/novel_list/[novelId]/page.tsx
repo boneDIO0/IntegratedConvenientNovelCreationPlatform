@@ -135,6 +135,7 @@ export default function ChapterListPage() {
 
   // 處理章節拖曳結束的邏輯
   const handleDragEnd = async (result: DropResult) => {
+    if (!isEditable) return;
     const { destination, source } = result;
 
     // 如果沒有拖曳到有效區域，或位置沒變，直接返回
@@ -170,7 +171,7 @@ export default function ChapterListPage() {
     setChapters(newChapters);
 
     try {
-      await fetch(`/api/projects/${novelId}/chapters/reorder`, {
+      const res = await fetch(`/api/projects/${novelId}/chapters/reorder`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -178,10 +179,13 @@ export default function ChapterListPage() {
           newOrderIndex: newOrderIndex
         })
       });
+      if (!res.ok) {
+        throw new Error('排序儲存失敗');
+      }
     } catch (error) {
       console.error("排序儲存失敗", error);
-      alert("排序同步失敗，請重新整理頁面。");
-      fetchData(); // 失敗的話把畫面洗回資料庫的真實狀態
+      alert("排序同步失敗，已還原為原始順序。");
+      fetchData();
     }
   };
 
@@ -223,13 +227,14 @@ export default function ChapterListPage() {
               ⚙️ 作品設定集
             </button>
 
-            {/* 🌟 修正：移除了 isEditable 判斷，讓新增章節按鈕永遠顯示 */}
-            <button 
-              onClick={handleCreateChapter}
-              className="bg-blue-600 text-white px-5 py-2 rounded-lg font-semibold shadow-sm hover:bg-blue-700 hover:shadow transition-all flex items-center gap-1"
-            >
-              <span className="text-lg leading-none">+</span> 新增章節
-            </button>
+            {isEditable && (
+              <button 
+                onClick={handleCreateChapter}
+                className="bg-blue-600 text-white px-5 py-2 rounded-lg font-semibold shadow-sm hover:bg-blue-700 hover:shadow transition-all flex items-center gap-1"
+              >
+                <span className="text-lg leading-none">+</span> 新增章節
+              </button>
+            )}
           </div>
         </div>
 
@@ -256,12 +261,14 @@ export default function ChapterListPage() {
           {chapters.length === 0 ? (
             <div className="px-3 py-10 sm:p-16 flex flex-col items-center justify-center text-slate-400">
               <p className="mb-4">這本小說還沒有任何章節</p>
-              <button 
-                onClick={handleCreateChapter}
-                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-lg transition-colors font-medium text-sm"
-              >
-                立即建立第一章
-              </button>
+              {isEditable && (
+                <button 
+                  onClick={handleCreateChapter}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-lg transition-colors font-medium text-sm"
+                >
+                  立即建立第一章
+                </button>
+              )}
             </div>
           ) : (
             <DragDropContext onDragEnd={handleDragEnd}>
@@ -273,7 +280,7 @@ export default function ChapterListPage() {
                     className="divide-y divide-slate-100"
                   >
                     {chapters.map((chapter, index) => (
-                      <Draggable key={chapter.id} draggableId={chapter.id} index={index}>
+                      <Draggable key={chapter.id} draggableId={chapter.id} index={index} isDragDisabled={!isEditable}>
                         {(provided, snapshot) => (
                           <div 
                             ref={provided.innerRef}

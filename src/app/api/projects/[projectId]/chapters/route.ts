@@ -78,18 +78,27 @@ export async function POST(
       return NextResponse.json({ error: authCheck.error }, { status: authCheck.status })
     }
 
-    // 1. 計算目前的章節數，用來設定標題和排序
-    const count = await prisma.chapter.count({
-      where: { projectId: projectId }
-    })
+    // 1. 計算目前未軟刪除的章節數與最大排序值，避免刪除後編號跳號
+    const [activeCount, lastChapter] = await Promise.all([
+      prisma.chapter.count({
+        where: { projectId: projectId, deletedAt: null }
+      }),
+      prisma.chapter.findFirst({
+        where: { projectId: projectId, deletedAt: null },
+        orderBy: { orderIndex: 'desc' },
+        select: { orderIndex: true }
+      })
+    ])
+
+    const nextOrderIndex = (lastChapter?.orderIndex ?? 0) + 1
 
     // 2. 建立新章節
     const newChapter = await prisma.chapter.create({
       data: {
         projectId: projectId,
-        title: `第 ${count + 1} 章：未命名`,
-        orderIndex: count + 1,
-        content: {}, // 初始內容為空 JSON
+        title: `第 ${activeCount + 1} 章：未命名`,
+        orderIndex: nextOrderIndex,
+        content: {},
       }
     })
 

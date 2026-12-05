@@ -21,15 +21,20 @@ export async function PATCH(
       return NextResponse.json({ error: auth.error || '權限不足' }, { status: auth.status });
     }
 
-    const updatedChapter = await prisma.chapter.update({
+    const [updatedChapter] = await prisma.chapter.updateManyAndReturn({
       where: { 
         id: chapterId,
-        projectId: projectId 
+        projectId: projectId,
+        deletedAt: null,
       },
       data: { 
         orderIndex: newOrderIndex 
       }
     });
+
+    if (!updatedChapter) {
+      return NextResponse.json({ error: '找不到對應的章節或章節已刪除' }, { status: 404 });
+    }
 
     return NextResponse.json({ 
       success: true, 

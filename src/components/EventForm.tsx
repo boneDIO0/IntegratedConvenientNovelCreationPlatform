@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge"
 import { SettingItem } from "@/types"
 import { formatFantasyDate, CalendarConfig } from "@/lib/calendarEngine" 
 import { useState, useEffect } from "react" 
+import { collectSettingsByFormType } from "@/lib/setting-types"
 
 interface EventFormProps {
   item: SettingItem;
@@ -35,15 +36,9 @@ export default function EventForm({ item, calendarConfig, allSettings, onSave, o
   const [fantasyYear, setFantasyYear] = useState<number | "">("");
   const [isSaving, setIsSaving] = useState(false);
 
-  const availableLocations = allSettings?.find((c: any) => {
-    const currentCategory = (c.category || c.categoryName || c.name || "").toLowerCase();
-    return currentCategory.includes("location") || currentCategory.includes("地點") || currentCategory === "place";
-  })?.items || [];
+  const availableLocations = collectSettingsByFormType(allSettings, 'location');
 
-  const availableCharacters = allSettings?.find((c: any) => {
-    const currentCategory = (c.category || c.categoryName || c.name || "").toLowerCase();
-    return currentCategory.includes("character") || currentCategory.includes("人物") || currentCategory.includes("角色");
-  })?.items || [];
+  const availableCharacters = collectSettingsByFormType(allSettings, 'character');
 
   useEffect(() => {
     const content = (item as any).content && typeof (item as any).content === 'object' 

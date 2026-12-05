@@ -12,10 +12,10 @@ function getSafeCallbackUrl(rawUrl: string | null, fallback = '/novel_list'): st
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
 
-  // 🌟 v4 的標準做法：直接從 Request 中抓取並解密 JWT
+  // 🌟 v4 的標準做法：直接從 Request 中抓取並解密 JWT（與 authOptions 密鑰保持一致）
   const token = await getToken({
     req: request,
-    secret: process.env.NEXTAUTH_SECRET,
+    secret: process.env.NEXTAUTH_SECRET || "platform-fallback-secret-key-2026",
   });
 
   const isLoggedIn = !!token;
@@ -27,6 +27,9 @@ export async function proxy(request: NextRequest) {
   const isPublicPage =
     pathname === '/' ||
     pathname.startsWith('/login') ||
+    pathname === '/explore' ||
+    pathname.startsWith('/explore/') ||
+    pathname.startsWith('/api/public/') ||
     pathname === '/invite' ||
     pathname.startsWith('/invite/') ||
     isInviteInfoApi ||

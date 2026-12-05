@@ -794,7 +794,7 @@ export default function Editor({ novelId, chapterId, initialTitle, initialConten
   ])
 
   const handleSave = useCallback(async (newStatus?: string) => {
-    if (!editor || isSaving || isSyncingRef.current || previewVersion) return
+    if (!isEditable || !editor || isSaving || isSyncingRef.current || previewVersion) return
 
     if (!navigator.onLine) {
       alert('目前處於離線狀態，請等網路恢復後再儲存喔！\n（別擔心，您的進度已安全暫存在瀏覽器中）');

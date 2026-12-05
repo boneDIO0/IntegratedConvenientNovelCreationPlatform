@@ -42,6 +42,7 @@ export default function PublicReaderPage() {
         }
         const data = await res.json()
         setChapter(data)
+        setUserRole(data?.isOwner ? 'OWNER' : 'VIEWER')
       } catch (err: any) {
         setError(err.message)
       } finally {
@@ -82,7 +83,7 @@ export default function PublicReaderPage() {
           </h1>
           
           <div className="text-gray-400 text-sm font-medium border-b border-gray-100 pb-4 mb-5 sm:pb-8 sm:mb-8">
-            發布時間：{new Date(chapter.publishedAt).toLocaleString()}
+            發布時間：{chapter.publishedAt ? new Date(chapter.publishedAt).toLocaleString() : '尚未記錄'}
           </div>
 
           {/* 呼叫唯讀編輯器 */}
