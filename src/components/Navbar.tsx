@@ -189,7 +189,20 @@ export default function Navbar({ projectId, role }: { projectId?: string; role?:
           <div className="col-start-2 row-start-1 flex shrink-0 items-center">
             {status !== "authenticated" ? (
               pathname !== '/login' && (
-                <Button onClick={() => router.push('/login')} variant="default">
+                <Button
+                  onClick={() => {
+                    const currentPath =
+                      typeof window !== 'undefined'
+                        ? `${window.location.pathname}${window.location.search}`
+                        : pathname;
+                    const loginPath =
+                      currentPath && currentPath.startsWith('/') && !currentPath.startsWith('/login') && currentPath !== '/'
+                        ? `/login?callbackUrl=${encodeURIComponent(currentPath)}`
+                        : '/login';
+                    router.push(loginPath);
+                  }}
+                  variant="default"
+                >
                   登入
                 </Button>
               )

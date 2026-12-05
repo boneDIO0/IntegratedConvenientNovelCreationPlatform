@@ -349,7 +349,7 @@ export default function ManageMembersModal({ projectId, isOpen, onClose, current
                   />
 
                   <div>
-                    <label className="block text-xs font-bold text-slate-500 mb-1.5">或手動複製邀請連結 (7天內有效)</label>
+                    <label className="block text-xs font-bold text-slate-500 mb-1.5">或手動複製邀請連結 (7天內可重複使用)</label>
                     <div className="flex items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 p-1.5 pl-3">
                       <input 
                         type="text" 

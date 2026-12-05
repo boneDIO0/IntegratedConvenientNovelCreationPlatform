@@ -241,7 +241,7 @@ export default function InviteQrCodeCard({
           </div>
 
           <p className="text-xs text-slate-500 mt-2.5 text-center">
-            成員使用手機掃描即可開啟邀請頁（{expiryText}）
+            多位成員皆可掃描加入（{expiryText}，可重複使用）
           </p>
 
           {qrDataUrl && !qrError && (

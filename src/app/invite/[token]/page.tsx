@@ -163,8 +163,9 @@ export default function InvitePage({ params }: { params: Promise<{ token: string
               </button>
             ) : (
               <button
-                onClick={() => signIn(undefined, { callbackUrl: `/invite/${token}` })}
-                className="w-full flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-3.5 text-base font-bold text-white hover:bg-slate-800 transition-all shadow-lg shadow-slate-200"
+                type="button"
+                onClick={() => signIn('google', { callbackUrl: `/invite/${token}` })}
+                className="w-full flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-3.5 text-base font-bold text-white hover:bg-slate-800 transition-all shadow-lg shadow-slate-200 cursor-pointer"
               >
                 請先登入以接受邀請 <ArrowRight size={18} />
               </button>

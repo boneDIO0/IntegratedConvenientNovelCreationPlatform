@@ -32,11 +32,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: '找不到此邀請連結，請確認網址是否完整' }, { status: 404 });
     }
 
-    // 檢查是否已失效，但回傳 200，把失效狀態告訴前端，讓前端顯示「已過期」的 UI 而不是直接報錯崩潰
-    if (invitation.email && invitation.usedAt) {
-      return NextResponse.json({ status: 'used', error: '此邀請連結已被使用過' }, { status: 200 });
-    }
-
+    // 邀請連結與 QR Code 在有效期限內可重複供多人使用，僅檢查是否過期
     if (new Date() > invitation.expiresAt) {
       return NextResponse.json({ status: 'expired', error: '此邀請連結已過期' }, { status: 200 });
     }
