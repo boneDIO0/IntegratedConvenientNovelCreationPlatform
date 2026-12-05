@@ -6,6 +6,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { Badge } from "@/components/ui/badge"
 import { SettingItem } from "@/types"
 import { useState, useEffect } from "react" 
+import { collectSettingsByFormType, getSettingDisplayName } from "@/lib/setting-types"
 
 interface FactionFormProps {
   item: SettingItem & { color?: string }; 
@@ -29,15 +30,9 @@ export default function FactionForm({ item, allSettings, onSave, onDirty }: Fact
   );
   const [isSaving, setIsSaving] = useState(false);
 
-  const availableCharacters = allSettings?.find((c: any) => {
-    const cat = (c.category || c.categoryName || "").toLowerCase();
-    return cat.includes("character") || cat.includes("人物") || cat.includes("角色");
-  })?.items || [];
+  const availableCharacters = collectSettingsByFormType(allSettings, 'character');
 
-  const availableLocations = allSettings?.find((c: any) => {
-    const cat = (c.category || c.categoryName || "").toLowerCase();
-    return cat.includes("location") || cat.includes("地點");
-  })?.items || [];
+  const availableLocations = collectSettingsByFormType(allSettings, 'location');
 
   useEffect(() => {
     const content = (item as any).content && typeof (item as any).content === 'object' 
@@ -171,11 +166,14 @@ export default function FactionForm({ item, allSettings, onSave, onDirty }: Fact
               className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors text-slate-800 cursor-pointer focus:outline-none focus:ring-1 focus:ring-slate-400"
             >
               <option value="">-- 請選取陣營領袖 (人物) --</option>
-              {availableCharacters.map((char: SettingItem) => (
-                <option key={char.id} value={char.name}>
-                  👤 {char.name} {char.title ? `[${char.title}]` : ''}
-                </option>
-              ))}
+              {availableCharacters.map((char: SettingItem) => {
+                const charName = getSettingDisplayName(char, '未命名人物');
+                return (
+                  <option key={char.id} value={charName}>
+                    👤 {charName} {char.title && char.title !== charName ? `[${char.title}]` : ''}
+                  </option>
+                );
+              })}
             </select>
           </div>
 
@@ -188,11 +186,14 @@ export default function FactionForm({ item, allSettings, onSave, onDirty }: Fact
               className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors text-slate-800 cursor-pointer focus:outline-none focus:ring-1 focus:ring-slate-400"
             >
               <option value="">-- 請選取核心領土 (地點) --</option>
-              {availableLocations.map((loc: SettingItem) => (
-                <option key={loc.id} value={loc.name}>
-                  📍 {loc.name} {loc.parentId ? ' (子分區)' : ' (大分區)'}
-                </option>
-              ))}
+              {availableLocations.map((loc: SettingItem) => {
+                const locName = getSettingDisplayName(loc, '未命名地點');
+                return (
+                  <option key={loc.id} value={locName}>
+                    📍 {locName} {loc.parentId ? ' (子分區)' : ' (大分區)'}
+                  </option>
+                );
+              })}
             </select>
           </div>
         </div>

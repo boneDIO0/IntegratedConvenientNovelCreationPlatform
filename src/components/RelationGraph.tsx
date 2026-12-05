@@ -4,6 +4,7 @@ import { useMemo, useCallback } from 'react';
 import { ReactFlow, Background, Controls, MiniMap, MarkerType, Node } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { SettingItem } from '@/lib/mockSettings';
+import { collectSettingsByFormType, getSettingDisplayName } from '@/lib/setting-types';
 import dagre from 'dagre';
 
 interface ColorStyle {
@@ -55,19 +56,22 @@ const generateDynamicFactionColors = (
 ): Record<string, ColorStyle> => {
   const map: Record<string, ColorStyle> = {};
   
-  const factions = settingsData
-    .flatMap((g) => g.items)
-    .filter((i) => i.category === 'faction' || (i as any).type === 'faction');
+  const factions = collectSettingsByFormType(settingsData, 'faction');
   
   factions.forEach((f) => {
     const rawColor = f.color || (f as any).content?.color || "#64748b";
     const userColor = rawColor.startsWith('#') ? rawColor : `#${rawColor}`;
-    
-    map[f.id] = {
+    const style: ColorStyle = {
       bg: `${userColor}15`,
       border: userColor,
       text: userColor
     };
+    
+    map[f.id] = style;
+    const factionName = getSettingDisplayName(f, '');
+    if (factionName) {
+      map[factionName] = style;
+    }
   });
   
   return map;
@@ -76,18 +80,7 @@ const generateDynamicFactionColors = (
 export default function RelationGraph({ highlightedIds, onNodeSelect, allSettings = [] }: RelationGraphProps) {
   
   const { nodes, edges } = useMemo(() => {
-    const characters = allSettings.flatMap(group => 
-      group.items.filter(i => {
-        // 檢查各種可能代表角色的欄位
-        return (
-          i.category === 'character' || 
-          i.id?.startsWith('char-') || 
-          (i as any).type === 'character' ||
-          (i as any).formType === 'character' || 
-          (i as any).content?.formType === 'character'
-        );
-      })
-    );
+    const characters = collectSettingsByFormType(allSettings, 'character');
 
     const factionColorMap = generateDynamicFactionColors(allSettings);
 

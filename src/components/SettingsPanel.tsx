@@ -746,11 +746,22 @@ export function SettingsPanel({ projectId, chapterId }: SettingsPanelProps) {
                       );
 
                       try {
-                        await fetch(`/api/settings/${selectedItem.id}`, {
+                        const switchRes = await fetch(`/api/settings/${selectedItem.id}`, {
                           method: 'PUT',
                           headers: { 'Content-Type': 'application/json' },
-                          body: JSON.stringify(updated),
+                          body: JSON.stringify({
+                            ...updated,
+                            expectedUpdatedAt: (selectedItem as { updatedAt?: string }).updatedAt ?? null,
+                          }),
                         });
+                        if (switchRes.ok) {
+                          const savedEntity = await switchRes.json();
+                          setSelectedItem(prev =>
+                            prev && prev.id === savedEntity.id
+                              ? { ...prev, updatedAt: savedEntity.updatedAt }
+                              : prev
+                          );
+                        }
                         // 🌟 切換即時落庫後背景更新
                         fetchSettings();
                       } catch (error) {

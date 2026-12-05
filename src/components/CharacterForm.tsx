@@ -7,6 +7,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { SettingItem } from "@/types"
 import { useState, useEffect } from "react";
+import { collectSettingsByFormType, getSettingDisplayName } from "@/lib/setting-types";
 
 interface CharacterFormProps {
   item: SettingItem & { 
@@ -87,18 +88,15 @@ export default function CharacterForm({
     );
   }, [item]);
 
-  const availableFactions = allSettings.flatMap(group => 
-    group.items.filter(i => i.category === 'faction')
-  );
+  const availableFactions = collectSettingsByFormType(allSettings, 'faction');
 
-  const availableCharacters = allSettings
-    .flatMap(group => group.items.filter(i => 
-      i.category === 'character' || 
-      i.id?.startsWith('char-') || 
-      (i as any).type === 'character' ||
-      (i as any).formType === 'character' || 
-      (i as any).content?.formType === 'character')) 
-    .filter(char => char.id !== item.id && char.name !== name); 
+  const availableCharacters = collectSettingsByFormType(allSettings, 'character')
+    .filter(char => char.id !== item.id && getSettingDisplayName(char) !== name);
+
+  const selectedFaction = availableFactions.find(
+    f => f.id === faction || getSettingDisplayName(f, '') === faction
+  );
+  const selectedFactionValue = selectedFaction ? selectedFaction.id : faction;
 
   const handleAddTitle = () => { setTitles([...titles, ""]); onDirty?.(); };
   const handleRemoveTitle = (indexToRemove: number) => { setTitles(titles.filter((_, index) => index !== indexToRemove)); onDirty?.(); };
@@ -197,7 +195,7 @@ export default function CharacterForm({
           <h2 className="text-2xl font-bold text-slate-900">{name || "未命名人物"}</h2>
           <div className="flex gap-2 flex-wrap"> 
             <Badge variant="default" className="bg-amber-600 hover:bg-amber-700">
-              {availableFactions.find(f => f.id === faction)?.name || '無所屬'}
+              {selectedFaction ? getSettingDisplayName(selectedFaction, '未命名組織') : '無所屬'}
             </Badge>
 
             {titles.filter(t => t && t.trim() !== "").map((title, index) => (
@@ -217,13 +215,13 @@ export default function CharacterForm({
         <div className="space-y-2">
           <label className="text-sm font-semibold text-slate-700">所屬陣營</label>
           <select
-            value={faction}
+            value={selectedFactionValue}
             onChange={(e) => { setFaction(e.target.value); onDirty?.(); }}
             className="w-full rounded-md border border-slate-300 p-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 bg-white cursor-pointer"
           >
             <option value="independent">無所屬</option>
             {availableFactions.map(f => (
-              <option key={f.id} value={f.id}>{f.name}</option>
+              <option key={f.id} value={f.id}>{getSettingDisplayName(f, '未命名組織')}</option>
             ))}
           </select>
         </div>
