@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { X, Link as LinkIcon, Copy, CheckCircle2, UserPlus, Users, Trash2 } from 'lucide-react';
+import { X, QrCode, Copy, CheckCircle2, UserPlus, Users, Trash2 } from 'lucide-react';
+import InviteQrCodeCard from './InviteQrCodeCard';
 
 interface ManageMembersModalProps {
   projectId: string;
@@ -20,11 +21,19 @@ interface Member {
   joinedAt: string;
 }
 
+interface GeneratedInvite {
+  projectId: string;
+  link: string;
+  role: 'EDITOR' | 'VIEWER';
+  expiresAt: string | null;
+  projectTitle: string | null;
+}
+
 export default function ManageMembersModal({ projectId, isOpen, onClose, currentUserRole, currentUserId}: ManageMembersModalProps) {
   const normalizedUserRole = currentUserRole?.toUpperCase() || 'VIEWER';
   const [activeTab, setActiveTab] = useState<'invite' | 'members'>(normalizedUserRole === 'OWNER' ? 'invite' : 'members');
   const [role, setRole] = useState<'EDITOR' | 'VIEWER'>('EDITOR');
-  const [inviteLink, setInviteLink] = useState<string>('');
+  const [generatedInvite, setGeneratedInvite] = useState<GeneratedInvite | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState('');
@@ -34,6 +43,8 @@ export default function ManageMembersModal({ projectId, isOpen, onClose, current
   const [isProcessingId, setIsProcessingId] = useState<string | null>(null);
   const [targetEmail, setTargetEmail] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
+
+  const activeInvite = generatedInvite?.projectId === projectId ? generatedInvite : null;
 
   // 開啟 Modal 時，自動撈取成員資料
   useEffect(() => {
@@ -74,7 +85,7 @@ export default function ManageMembersModal({ projectId, isOpen, onClose, current
   const handleGenerateLink = async () => {
     setIsGenerating(true);
     setError('');
-    setInviteLink('');
+    setGeneratedInvite(null);
     setSuccessMessage('');
     setCopied(false);
 
@@ -110,10 +121,16 @@ export default function ManageMembersModal({ projectId, isOpen, onClose, current
       const genericData = await genericRes.json();
       if (!genericRes.ok) throw new Error(genericData.error || '產生連結失敗');
 
-      setInviteLink(genericData.data.inviteLink);
+      setGeneratedInvite({
+        projectId,
+        link: genericData.data.inviteLink,
+        role: genericData.data.role === 'VIEWER' ? 'VIEWER' : 'EDITOR',
+        expiresAt: genericData.data.expiresAt ?? null,
+        projectTitle: genericData.data.projectTitle ?? null,
+      });
       
       if (rawEmails.length === 0) {
-        setSuccessMessage('通用邀請連結產生成功！');
+        setSuccessMessage('邀請連結與 QR Code 產生成功！');
       } else {
         // 如果有填寫 Email，額外發送專屬通知給這些人
         let messages: string[] = [];
@@ -135,7 +152,7 @@ export default function ManageMembersModal({ projectId, isOpen, onClose, current
         }
 
         setTargetEmail('');
-        setSuccessMessage(`通用連結已產生！\n${messages.join('\n')}`);
+        setSuccessMessage(`邀請連結與 QR Code 已產生！\n${messages.join('\n')}`);
       }
 
     } catch (err: any) {
@@ -146,9 +163,9 @@ export default function ManageMembersModal({ projectId, isOpen, onClose, current
   };
 
   const handleCopy = async () => {
-    if (!inviteLink) return;
+    if (!activeInvite?.link) return;
     try {
-      await navigator.clipboard.writeText(inviteLink);
+      await navigator.clipboard.writeText(activeInvite.link);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch (err) {
@@ -222,11 +239,15 @@ export default function ManageMembersModal({ projectId, isOpen, onClose, current
       <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl overflow-hidden flex flex-col max-h-[calc(100dvh-2rem)]">
         
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-1 bg-slate-50">
-          <div className="flex items-center gap-2"></div>
+        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-2.5 bg-slate-50">
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-bold text-slate-700">專案成員管理</span>
+          </div>
           <button 
+            type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-200 hover:text-slate-700 transition-colors"
+            aria-label="關閉成員管理視窗"
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-200 hover:text-slate-700 transition-colors cursor-pointer"
           >
             <X size={20} />
           </button>
@@ -268,7 +289,7 @@ export default function ManageMembersModal({ projectId, isOpen, onClose, current
                     onChange={(e) => setTargetEmail(e.target.value)}
                     className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent text-sm transition-all"
                   />
-                  <p className="text-xs text-slate-400 mt-1.5">如果留空，將僅產生邀請連結供您手動複製分享。</p>
+                  <p className="text-xs text-slate-400 mt-1.5">如果留空，將產生通用邀請連結與 QR Code，供您複製或給成員掃描分享。</p>
                 </div>
                 
                 <label className="block text-sm font-bold text-slate-700 mb-2 mt-3">賦予權限身分</label>
@@ -297,34 +318,49 @@ export default function ManageMembersModal({ projectId, isOpen, onClose, current
               )}
 
               <button
+                type="button"
                 onClick={handleGenerateLink}
                 disabled={isGenerating}
-                className="w-full flex items-center justify-center gap-2 rounded-xl bg-slate-900 py-3 text-sm font-bold text-white hover:bg-slate-800 transition-all disabled:opacity-50"
+                className="w-full flex items-center justify-center gap-2 rounded-xl bg-slate-900 py-3 text-sm font-bold text-white hover:bg-slate-800 transition-all disabled:opacity-50 cursor-pointer"
               >
-                {isGenerating ? '正在產生金鑰...' : <><LinkIcon size={16} /> 產生專屬邀請連結</>}
+                {isGenerating ? '正在產生金鑰與 QR Code...' : <><QrCode size={16} /> 產生邀請連結與 QR Code</>}
               </button>
 
               {successMessage && (
-                <div className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700 border border-emerald-100 flex items-center gap-2 font-medium">
-                  <CheckCircle2 size={16} className="shrink-0 text-emerald-600" />
+                <div className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700 border border-emerald-100 flex items-start gap-2 font-medium whitespace-pre-line">
+                  <CheckCircle2 size={16} className="shrink-0 text-emerald-600 mt-0.5" />
                   <span>{successMessage}</span>
                 </div>
               )}
 
-              {inviteLink && (
-                <div className="mt-4 animate-in slide-in-from-bottom-2">
+              {activeInvite && (
+                <div className="mt-4 space-y-4 animate-in slide-in-from-bottom-2">
+                  {activeInvite.role !== role && (
+                    <div className="rounded-lg bg-amber-50 p-2.5 text-xs text-amber-700 border border-amber-200">
+                      目前下方的邀請連結與 QR Code 為「{activeInvite.role === 'EDITOR' ? '協作寫手' : '檢視者'}」身分；若要改為「{role === 'EDITOR' ? '協作寫手' : '檢視者'}」，請重新點擊上方按鈕產生。
+                    </div>
+                  )}
+
+                  <InviteQrCodeCard
+                    inviteLink={activeInvite.link}
+                    role={activeInvite.role}
+                    expiresAt={activeInvite.expiresAt}
+                    projectTitle={activeInvite.projectTitle}
+                  />
+
                   <div>
                     <label className="block text-xs font-bold text-slate-500 mb-1.5">或手動複製邀請連結 (7天內有效)</label>
                     <div className="flex items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 p-1.5 pl-3">
                       <input 
                         type="text" 
                         readOnly 
-                        value={inviteLink} 
+                        value={activeInvite.link} 
                         className="flex-1 bg-transparent text-sm text-indigo-900 focus:outline-none truncate"
                       />
                       <button
+                        type="button"
                         onClick={handleCopy}
-                        className={`flex shrink-0 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold text-white transition-all ${
+                        className={`flex shrink-0 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold text-white transition-all cursor-pointer ${
                           copied ? 'bg-emerald-500' : 'bg-indigo-600 hover:bg-indigo-700'
                         }`}
                       >

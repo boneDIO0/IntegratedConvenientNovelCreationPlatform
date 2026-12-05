@@ -6,8 +6,6 @@ import crypto from 'crypto';
 import { Resend } from 'resend';
 import { rateLimiter } from '@/lib/rate-limit';
 
-const resend = new Resend(process.env.RESEND_API_KEY);
-
 interface RouteParams {
   params: Promise<{ projectId: string }>;
 }
@@ -71,6 +69,9 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         role: true,
         email: true,
         expiresAt: true,
+        project: {
+          select: { title: true },
+        },
       }
     });
 
@@ -81,13 +82,13 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
     let message = '邀請連結產生成功！';
 
+    const projectName = newInvitation.project?.title || '未命名專案';
+
     if (email) {
-      const [project, inviter, targetUser] = await Promise.all([
-        prisma.project.findUnique({ where: { id: projectId } }),
+      const [inviter, targetUser] = await Promise.all([
         prisma.user.findUnique({ where: { id: auth.userId! }, select: { name: true, email: true } }),
         prisma.user.findUnique({ where: { email: email } })
       ]);
-      const projectName = project?.title || '未命名專案';
       const roleName = role === 'EDITOR' ? '協作寫手' : '檢視者';
       const inviterName = inviter?.name || inviter?.email || '某人';
 
@@ -107,6 +108,13 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         message = `已發送站內邀請通知給 ${targetUser.name || email}`;
       } else {
         // 若對方還沒註冊 -> 發送 Email
+        if (!process.env.RESEND_API_KEY) {
+          return NextResponse.json(
+            { error: '尚未設定寄信服務金鑰，請改用通用邀請連結或 QR Code 分享。' },
+            { status: 503 }
+          );
+        }
+        const resend = new Resend(process.env.RESEND_API_KEY);
         await resend.emails.send({
           from: 'onboarding@resend.dev', // 測試階段用 Resend 的預設網域
           to: email,
@@ -135,6 +143,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         role: newInvitation.role,
         email: newInvitation.email,
         expiresAt: newInvitation.expiresAt,
+        projectTitle: projectName,
       }
     }, { status: 201 });
 
