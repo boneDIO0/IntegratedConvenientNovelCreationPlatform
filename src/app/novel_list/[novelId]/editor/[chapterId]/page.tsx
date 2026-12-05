@@ -3,7 +3,6 @@
 import { useParams } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import Editor from '@/components/Editor'
-import { SettingsPopover } from '@/components/SettingsPopover'
 import { useEditorUI } from '@/contexts/EditorUIContext'
 import { RotateCcw, Trash2, X, History, Search, SearchX } from "lucide-react"
 
@@ -114,7 +113,7 @@ export default function ChapterEditorPage() {
 
   if (loading || !initialData) {
     return (
-      <div className="min-h-screen w-full flex flex-col items-center justify-center text-slate-500 font-medium bg-[#f8f9fa]">
+      <div className="h-full w-full flex flex-col items-center justify-center text-slate-500 font-medium bg-[#f8f9fa]">
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-slate-700 mb-3" />
         載入章節內容中...
       </div>
@@ -122,9 +121,9 @@ export default function ChapterEditorPage() {
   }
 
   return (
-    <div className="h-[calc(100vh-3.5rem)] w-full bg-[#f8f9fa] flex flex-col overflow-hidden relative">
+    <div className="h-full w-full bg-[#f8f9fa] flex flex-col overflow-hidden relative">
 
-      <div className="flex-1 flex overflow-hidden relative w-full">
+      <div className="min-h-0 flex-1 flex overflow-hidden relative w-full">
 
         {/* 🚀 1. 編輯器主要區塊 */}
         <div className="w-full h-full flex flex-col transition-all duration-300 min-w-0">
@@ -141,12 +140,13 @@ export default function ChapterEditorPage() {
 
         {/* 🚀 2. 章節內文歷史紀錄側邊欄 */}
         {activeOverlay === 'version' && (
-          <aside className="fixed right-0 top-14 h-[calc(100vh-56px)] w-80 bg-white border-l border-slate-200 z-50 flex flex-col shadow-2xl animate-in slide-in-from-right duration-200">
+          <aside className="absolute inset-y-0 right-0 w-full sm:max-w-80 bg-white border-l border-slate-200 z-50 flex flex-col shadow-2xl animate-in slide-in-from-right duration-200">
             <header className="p-4 border-b border-slate-100 flex justify-between items-center bg-slate-50">
               <h4 className="font-bold text-slate-800 flex items-center gap-2">
                 <History size={18} className="text-purple-600" /> 版本歷史時光機
               </h4>
               <button
+                aria-label="關閉版本紀錄"
                 onClick={() => setActiveOverlay('none')}
                 className="p-1 hover:bg-slate-200 rounded-lg text-slate-400 hover:text-slate-600 transition-colors cursor-pointer"
               >
@@ -218,6 +218,9 @@ export default function ChapterEditorPage() {
                               setPreviewVersion(null);
                             } else {
                               setPreviewVersion(ver);
+                              if (window.matchMedia('(max-width: 39.999rem)').matches) {
+                                setActiveOverlay('none');
+                              }
                             }
                           }}
                           className={`flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg font-medium transition-colors cursor-pointer ${

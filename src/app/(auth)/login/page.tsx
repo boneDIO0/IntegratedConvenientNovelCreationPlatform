@@ -4,8 +4,8 @@ import { signIn } from "next-auth/react"; // 🌟 注意：v4 Client 端是從 /
 
 export default function LoginPage() {
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-[#fdfcfb]">
-      <div className="w-full max-w-md p-10 bg-white shadow-[0_4px_20px_rgba(0,0,0,0.05)] rounded-lg text-center border border-stone-100">
+    <div className="flex min-h-dvh flex-col px-3 items-center justify-center bg-[#fdfcfb]">
+      <div className="w-full max-w-md p-5 sm:p-10 bg-white shadow-[0_4px_20px_rgba(0,0,0,0.05)] rounded-lg text-center border border-stone-100">
         <h1 className="text-3xl font-serif mb-2 text-stone-800">Writer's Haven</h1>
         <p className="text-stone-500 mb-10 italic font-serif">記錄每一刻的靈感流動</p>
         

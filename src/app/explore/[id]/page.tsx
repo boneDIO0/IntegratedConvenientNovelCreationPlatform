@@ -65,16 +65,16 @@ export default function PublicNovelDetailPage() {
   if (!novel) return null
 
   return (
-    <div className="min-h-screen bg-[#f8f9fa] text-gray-800 font-sans pb-20 pt-12">
+    <div className="min-h-screen bg-[#f8f9fa] text-gray-800 font-sans pb-10 pt-4 sm:pb-20 sm:pt-12">
       
       {/* 🌟 修改 1：移除了原本這裡的 sticky 返回大廳 Navbar */}
 
-      <div className="max-w-5xl mx-auto px-6">
+      <div className="max-w-5xl mx-auto px-3 sm:px-6">
         
         {/* 區塊 1：小說基本資訊 (Hero Section) */}
-        <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-8 flex flex-col md:flex-row gap-8 mb-10">
+        <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-4 sm:p-8 flex flex-col md:flex-row gap-4 sm:gap-8 mb-6 sm:mb-10">
           {/* 封面圖 */}
-          <div className="w-full md:w-64 h-80 bg-gray-100 rounded-xl overflow-hidden shrink-0 relative border border-gray-200 shadow-inner">
+          <div className="w-full max-w-56 self-center md:max-w-none md:self-start md:w-64 aspect-[3/4] md:aspect-auto md:h-80 bg-gray-100 rounded-xl overflow-hidden shrink-0 relative border border-gray-200 shadow-inner">
             {novel.coverUrl ? (
               <Image 
                 src={novel.coverUrl} 
@@ -92,17 +92,17 @@ export default function PublicNovelDetailPage() {
           </div>
 
           {/* 文字資訊區 */}
-          <div className="flex-1 flex flex-col">
+          <div className="flex-1 min-w-0 flex flex-col">
             <div className="flex items-center gap-3 mb-2">
               <span className={`px-3 py-1 text-xs font-bold rounded-full ${novel.status === 'COMPLETED' ? 'bg-amber-100 text-amber-700' : 'bg-blue-100 text-blue-700'}`}>
                 {novel.status === 'COMPLETED' ? '已完結' : '連載中'}
               </span>
             </div>
             
-            <h1 className="text-4xl font-extrabold text-gray-900 mb-4 tracking-tight">{novel.title}</h1>
+            <h1 className="text-2xl sm:text-4xl font-extrabold text-gray-900 mb-4 tracking-tight [overflow-wrap:anywhere]">{novel.title}</h1>
             
             <div className="flex items-center gap-3 mb-6">
-              <div className="w-8 h-8 rounded-full bg-purple-100 overflow-hidden flex items-center justify-center text-purple-700 font-bold border border-purple-200">
+              <div className="w-8 h-8 shrink-0 rounded-full bg-purple-100 overflow-hidden flex items-center justify-center text-purple-700 font-bold border border-purple-200">
                 {novel.owner.image ? (
                   <Image src={novel.owner.image} alt="author" width={32} height={32} />
                 ) : (
@@ -114,7 +114,7 @@ export default function PublicNovelDetailPage() {
 
             <div className="bg-gray-50 rounded-xl p-5 flex-1 border border-gray-100">
               <h3 className="text-sm font-bold text-gray-400 mb-2 uppercase tracking-wider">作品簡介</h3>
-              <p className="text-gray-700 leading-relaxed whitespace-pre-wrap">
+              <p className="text-gray-700 leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
                 {novel.description || '作者很神秘，什麼都沒有寫...'}
               </p>
             </div>
@@ -123,7 +123,7 @@ export default function PublicNovelDetailPage() {
 
         {/* 區塊 2：章節目錄 */}
         <div className="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden">
-          <div className="px-8 py-5 border-b border-gray-100 bg-gray-50 flex items-center justify-between">
+          <div className="px-4 py-4 sm:px-8 sm:py-5 border-b border-gray-100 bg-gray-50 flex items-center justify-between">
             <h2 className="text-xl font-bold text-gray-800">章節目錄</h2>
             <span className="text-sm text-gray-500 font-medium">共 {novel.chapters.length} 章</span>
           </div>
@@ -140,13 +140,13 @@ export default function PublicNovelDetailPage() {
                   key={chapter.id}
                   onClick={() => router.push(`/explore/${id}/${chapter.id}`)}
                   // 修改樣式：將原本的 rounded-xl 拿掉，改用 border-b，並讓左右 padding (px) 填滿空間
-                  className="flex items-center justify-between px-8 py-5 hover:bg-blue-50 cursor-pointer group transition-colors border-b border-gray-50 last:border-0"
+                  className="flex items-center justify-between gap-2 px-4 py-4 sm:px-8 sm:py-5 hover:bg-blue-50 cursor-pointer group transition-colors border-b border-gray-50 last:border-0"
                 >
-                  <div className="flex items-center gap-4 overflow-hidden">
+                  <div className="flex min-w-0 items-center gap-2 sm:gap-4">
                     <span className="text-gray-400 font-mono text-sm w-6 text-right shrink-0">
                       {index + 1}.
                     </span>
-                    <span className="text-gray-700 font-medium group-hover:text-blue-700 truncate transition-colors text-lg">
+                    <span className="text-gray-700 font-medium group-hover:text-blue-700 [overflow-wrap:anywhere] transition-colors text-base sm:text-lg">
                       {chapter.title || '未命名章節'}
                     </span>
                   </div>
@@ -164,7 +164,7 @@ export default function PublicNovelDetailPage() {
           {/* 摺疊按鈕標題列 */}
           <button 
             onClick={() => setIsDiscussionOpen(!isDiscussionOpen)}
-            className="w-full px-8 py-5 bg-gray-50 hover:bg-blue-50/50 flex items-center justify-between transition-colors focus:outline-none"
+            className="w-full px-4 py-4 sm:px-8 sm:py-5 bg-gray-50 hover:bg-blue-50/50 flex items-center justify-between transition-colors focus:outline-none"
           >
             <div className="flex items-center gap-3">
               <div className={`p-2 rounded-lg transition-colors ${isDiscussionOpen ? 'bg-blue-100 text-blue-600' : 'bg-gray-200 text-gray-500'}`}>

@@ -204,7 +204,7 @@ export function DiscussionBoard({
   return (
     <div className={cn(
       "w-full mx-auto",
-      isWidget ? "h-full flex flex-col space-y-3" : "max-w-3xl mt-10 space-y-6"
+      isWidget ? "h-full flex flex-col space-y-3" : "max-w-3xl mt-4 sm:mt-10 space-y-4 sm:space-y-6"
     )}>
       {/* --- 標題區塊 --- */}
       <div>
@@ -220,7 +220,7 @@ export function DiscussionBoard({
       {/* --- 輸入區塊 --- */}
       <div
         ref={inputRef}
-        className={cn("border rounded-lg shadow-sm bg-white shrink-0", isWidget ? "p-3" : "p-6")}
+        className={cn("border rounded-lg shadow-sm bg-white shrink-0", isWidget ? "p-2 sm:p-3" : "p-3 sm:p-6")}
       >
         {!isWidget && (
           <h2 className="text-xl font-bold mb-4">{mode === 'public' ? '發表評論' : '新增留言'}</h2>
@@ -288,7 +288,7 @@ export function DiscussionBoard({
               <div key={msg.id} className={cn("border rounded-lg bg-gray-50", isWidget ? "p-3" : "p-4")}>
                 
                 {parentMsg && (
-                  <div className="mb-3 ml-11 flex items-center gap-2 text-xs text-slate-500 bg-slate-50 p-2 rounded-md border border-slate-100">
+                  <div className="mb-3 sm:ml-11 flex flex-wrap items-center gap-2 text-xs text-slate-500 bg-slate-50 p-2 rounded-md border border-slate-100">
                     <Reply size={14} className="text-slate-400 shrink-0 transform scale-x-[-1]" />
                     <span className="font-semibold shrink-0">回覆 {parentMsg.users?.name || '某人'}:</span>
                     <span className="truncate opacity-80">{parentMsg.content}</span>

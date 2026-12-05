@@ -60,29 +60,28 @@ export default function PublicReaderPage() {
     <div className="min-h-screen bg-[#f4f5f7] flex flex-col font-sans">
       {/* 頂部極簡導覽列 */}
       <div className="bg-white border-b border-gray-200 sticky top-0 z-10 shadow-sm">
-        <div className="max-w-[800px] mx-auto px-6 py-4 flex items-center justify-between">
+        <div className="max-w-[800px] mx-auto px-3 sm:px-6 py-2 sm:py-4 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 sm:grid-cols-[1fr_2fr_1fr]">
           <button 
             onClick={() => router.push(`/explore/${id}`)}
-            className="text-gray-500 hover:text-blue-600 font-medium transition-colors flex items-center gap-2"
+            className="text-gray-500 hover:text-blue-600 font-medium transition-colors flex min-h-10 items-center gap-2 whitespace-nowrap text-sm sm:text-base"
           >
             ← 返回目錄
           </button>
-          <span className="text-gray-400 text-sm font-medium truncate max-w-[200px] md:max-w-[400px]">
+          <span className="text-gray-500 text-right sm:text-center text-sm font-medium truncate">
             {chapter.project.title}
           </span>
-          <div className="w-16"></div> {/* 佔位符，讓標題置中 */}
         </div>
       </div>
 
       {/* 閱讀區塊 */}
-      <div className="flex-1 overflow-y-auto custom-scrollbar flex flex-col items-center py-10 px-4">
-        <div className="w-full max-w-[800px] bg-white border border-gray-200 shadow-sm p-10 md:p-16 rounded-2xl min-h-[800px]">
+      <div className="flex-1 overflow-y-auto custom-scrollbar flex flex-col items-center py-3 px-2 sm:py-10 sm:px-4">
+        <div className="w-full max-w-[800px] bg-white border border-gray-200 shadow-sm p-4 sm:p-10 md:p-16 rounded-xl sm:rounded-2xl md:min-h-[800px]">
           
-          <h1 className="text-3xl md:text-4xl font-extrabold text-gray-900 mb-4 leading-tight">
+          <h1 className="text-2xl sm:text-3xl md:text-4xl font-extrabold text-gray-900 mb-4 leading-tight [overflow-wrap:anywhere]">
             {chapter.title}
           </h1>
           
-          <div className="text-gray-400 text-sm font-medium border-b border-gray-100 pb-8 mb-8">
+          <div className="text-gray-400 text-sm font-medium border-b border-gray-100 pb-4 mb-5 sm:pb-8 sm:mb-8">
             發布時間：{new Date(chapter.publishedAt).toLocaleString()}
           </div>
 
@@ -97,7 +96,7 @@ export default function PublicReaderPage() {
         {/* 摺疊按鈕標題列 */}
         <button 
           onClick={() => setIsDiscussionOpen(!isDiscussionOpen)}
-          className="w-full px-8 py-5 bg-gray-50 hover:bg-blue-50/50 flex items-center justify-between transition-colors focus:outline-none"
+          className="w-full px-4 py-4 sm:px-8 sm:py-5 bg-gray-50 hover:bg-blue-50/50 flex items-center justify-between transition-colors focus:outline-none"
         >
           <div className="flex items-center gap-3">
             <div className={`p-2 rounded-lg transition-colors ${isDiscussionOpen ? 'bg-blue-100 text-blue-600' : 'bg-gray-200 text-gray-500'}`}>
@@ -140,7 +139,7 @@ function ReadOnlyContent({ content }: { content: any }) {
     editorProps: {
       attributes: {
         // 套用與編輯器一模一樣的排版樣式
-        class: 'prose max-w-none focus:outline-none text-[20px] leading-relaxed text-gray-800',
+        class: 'prose max-w-none focus:outline-none text-base [overflow-wrap:anywhere] sm:text-[20px] leading-relaxed text-gray-800',
       },
     },
   })

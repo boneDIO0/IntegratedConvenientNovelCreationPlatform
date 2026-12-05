@@ -1,10 +1,10 @@
 "use client"
 
 import { useParams } from "next/navigation"
-import { History, ChevronDown, BookOpenCheck, Users, Bell, Check, MessageSquare, ExternalLink } from "lucide-react"
+import { History, ArrowLeft, ChevronDown, BookOpenCheck, Users, Bell, Check, MessageSquare, ExternalLink } from "lucide-react"
 
 import * as React from "react"
-import { signIn, signOut, useSession } from "next-auth/react"
+import { signOut, useSession } from "next-auth/react"
 import Link from "next/link"
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
@@ -26,10 +26,12 @@ export default function Navbar({ projectId, role }: { projectId?: string; role?:
 
   const { activeOverlay, setActiveOverlay, fetchVersions } = useEditorUI()
 
-  const isEditorPage = pathname?.includes('/editor');
-  const isChapterListPage = pathname?.startsWith('/novel_list/') && !isEditorPage && pathname !== '/novel_list';
-  
-  const currentNovelId = (isEditorPage || isChapterListPage) ? pathname.split('/')[2] : null;
+  const [, section, novelId, novelPage] = pathname?.split('/') ?? []
+  const isNovelPage = section === 'novel_list' && Boolean(novelId)
+  const isNovelSubpage = isNovelPage && Boolean(novelPage)
+  const isEditorPage = isNovelSubpage && novelPage === 'editor'
+  const backHref = isNovelSubpage ? '/novel_list/' + novelId : '/novel_list'
+  const backLabel = isNovelSubpage ? '返回章節列表' : '返回作品庫'
 
   const [menuOpen, setMenuOpen] = React.useState(false)
   const [discussionOpen, setDiscussionOpen] = React.useState(false)
@@ -44,6 +46,7 @@ export default function Navbar({ projectId, role }: { projectId?: string; role?:
 
   const menuRef = React.useRef<HTMLDivElement | null>(null)
   const { data: session, status } = useSession()
+  const compactNovelNav = isNovelSubpage && status === "authenticated"
 
   const fetchNotifications = async () => {
     if (status !== 'authenticated') return;
@@ -121,27 +124,43 @@ export default function Navbar({ projectId, role }: { projectId?: string; role?:
 
   return (
     <>
-      <nav className="sticky top-0 z-60 w-full border-b border-border/70 bg-white/95 shadow-sm shadow-slate-200/40 backdrop-blur">
-        <div className="flex w-full items-center justify-between px-4 py-3 sm:px-6 lg:px-8">
+      <nav className="sticky top-0 z-60 w-full shrink-0 border-b border-border/70 bg-white/95 shadow-sm shadow-slate-200/40 backdrop-blur">
+        <div className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 px-3 py-1 sm:px-6 lg:flex lg:justify-between lg:px-8 lg:py-3">
           
           {/* 左側區塊 */}
-          <div className="flex items-center gap-4 md:gap-6">
-            <Link href="/" className="flex items-center gap-3 transition-opacity hover:opacity-80">
-              <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-border bg-slate-50 text-slate-900 shadow-sm">
+          <div className="contents lg:flex lg:min-w-0 lg:items-center lg:gap-6">
+            {compactNovelNav && (
+              <Link
+                href={backHref}
+                aria-label={backLabel}
+                className="col-start-1 row-start-1 inline-flex min-h-11 w-fit items-center gap-1 rounded-lg px-2 text-sm font-medium text-slate-700 hover:bg-slate-100 lg:hidden"
+              >
+                <ArrowLeft className="size-5" aria-hidden="true" />
+                <span className="hidden min-[360px]:inline">章節列表</span>
+              </Link>
+            )}
+            <Link href="/" aria-label="Writer’s Haven" className={cn(
+              "col-start-1 row-start-1 flex min-h-11 w-fit min-w-0 items-center gap-2 transition-opacity hover:opacity-80 lg:gap-3",
+              compactNovelNav && "hidden lg:flex"
+            )}>
+              <div className="flex size-9 shrink-0 items-center justify-center rounded-xl sm:size-11 sm:rounded-2xl border border-border bg-slate-50 text-slate-900 shadow-sm">
                 <BookOpenCheck className="h-5 w-5" />
               </div>
-              <div>
-                <p className="text-base font-semibold text-slate-950">Writer's Haven</p>
+              <div className="min-w-0">
+                <p className={cn("truncate text-sm font-semibold text-slate-950 sm:text-base", safeProjectId && "hidden sm:block")}>Writer&apos;s Haven</p>
               </div>
             </Link>
             
-            <div className="hidden md:flex items-center gap-5 border-l border-slate-200 pl-6 h-8">
+            <div className={cn(
+              "col-span-2 row-start-2 flex flex-wrap items-center gap-x-3 border-t border-slate-100 lg:h-8 lg:flex-nowrap lg:gap-5 lg:border-t-0 lg:border-l lg:border-slate-200 lg:pl-6",
+              compactNovelNav && "hidden lg:flex"
+            )}>
               <Link 
                 href="/explore" 
                 className={cn(
-                  "text-sm font-medium transition-colors hover:text-slate-900",
+                  "inline-flex min-h-9 items-center whitespace-nowrap text-sm font-medium transition-colors hover:text-slate-900 lg:min-h-0",
                   pathname?.startsWith("/explore") 
-                    ? "text-blue-600 border-b-2 border-blue-600 pb-1" 
+                    ? "text-blue-600 border-b-2 border-blue-600"
                     : "text-slate-500"
                 )}
               >
@@ -150,38 +169,24 @@ export default function Navbar({ projectId, role }: { projectId?: string; role?:
               <Link 
                 href="/novel_list" 
                 className={cn(
-                  "text-sm font-medium transition-colors hover:text-slate-900",
+                  "inline-flex min-h-9 items-center whitespace-nowrap text-sm font-medium transition-colors hover:text-slate-900 lg:min-h-0",
                   pathname?.startsWith("/novel_list") 
-                    ? "text-blue-600 border-b-2 border-blue-600 pb-1" 
+                    ? "text-blue-600 border-b-2 border-blue-600"
                     : "text-slate-500"
                 )}
               >
                 創作後台
               </Link>
-            </div>
-            
-            <div className="ml-2 flex items-center">
-              {isEditorPage && (
-                <button 
-                  onClick={() => router.back()}
-                  className="text-gray-500 hover:text-blue-600 text-sm font-medium transition-colors cursor-pointer"
-                >
-                  ← 返回章節列表
-                </button>
-              )}
-              {isChapterListPage && (
-                <button 
-                  onClick={() => router.back()}
-                  className="text-gray-500 hover:text-blue-600 text-sm font-medium transition-colors cursor-pointer"
-                >
-                  ← 返回作品庫
-                </button>
+              {isNovelPage && (
+                <Link href={backHref} className="ml-auto inline-flex min-h-9 items-center gap-1 whitespace-nowrap text-sm font-medium text-slate-500 hover:text-blue-600 lg:ml-0 lg:min-h-0">
+                  <ArrowLeft className="size-4" aria-hidden="true" /> {backLabel}
+                </Link>
               )}
             </div>   
           </div>
 
           {/* 右側區塊 */}
-          <div className="flex items-center gap-3">
+          <div className="col-start-2 row-start-1 flex shrink-0 items-center">
             {status !== "authenticated" ? (
               pathname !== '/login' && (
                 <Button onClick={() => router.push('/login')} variant="default">
@@ -189,22 +194,23 @@ export default function Navbar({ projectId, role }: { projectId?: string; role?:
                 </Button>
               )
             ) : (
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-1 md:gap-2 xl:gap-3">
                 {safeProjectId && pathname?.startsWith('/novel_list') && (
                   <>
                     <button 
                       onClick={() => setIsMemberModalOpen(true)}
-                      className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
+                      className="flex min-h-10 min-w-10 items-center justify-center gap-1.5 px-2 py-1.5 text-sm font-medium xl:px-3 text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
+                      aria-label={role?.toUpperCase() === "OWNER" ? "管理專案成員" : "檢視成員名單"}
                       title={role?.toUpperCase() === 'OWNER' ? "管理專案成員" : "檢視成員名單"}
                     >
                       <Users className="h-4 w-4" />
-                      <span className="hidden sm:inline">
+                      <span className="hidden xl:inline">
                         {role?.toUpperCase() === 'OWNER' ? '管理成員' : '成員名單'}
                       </span>
                     </button>
 
                     {/* 協作討論區 */}
-                    <div ref={discussionRef} className="relative flex items-center">
+                    <div ref={discussionRef} className="flex items-center lg:relative">
                       <button 
                         onClick={() => {
                           setDiscussionOpen(!discussionOpen);
@@ -212,19 +218,21 @@ export default function Navbar({ projectId, role }: { projectId?: string; role?:
                           setNotificationsOpen(false);
                         }} 
                         className={cn(
-                          "px-3 py-1 rounded transition-colors duration-200 text-sm flex items-center gap-1 cursor-pointer",
+                          "min-h-10 min-w-10 px-2 xl:px-3 rounded transition-colors duration-200 text-sm flex items-center justify-center gap-1 cursor-pointer",
                           discussionOpen 
                             ? "bg-slate-700 hover:bg-slate-800 text-white" 
                             : "bg-blue-100 hover:bg-blue-200 text-blue-700" 
                         )}
+                        aria-label="討論區"
+                        aria-expanded={discussionOpen}
                         title="開啟討論區"
                       >
                         <MessageSquare size={16} /> 
-                        <span className="hidden sm:inline font-semibold">討論</span>
+                        <span className="hidden xl:inline font-semibold">討論</span>
                       </button>
 
                       {discussionOpen && (
-                        <div className="absolute right-0 top-full mt-2 w-80 md:w-[420px] rounded-2xl border border-border/80 bg-white shadow-xl shadow-slate-200/50 z-[100] flex flex-col overflow-hidden">
+                        <div className="absolute inset-x-3 top-full mt-2 lg:left-auto lg:right-0 lg:w-[420px] rounded-2xl border border-border/80 bg-white shadow-xl shadow-slate-200/50 z-[100] flex flex-col overflow-hidden">
                           <div className="px-4 py-3 bg-slate-50 border-b border-slate-100 flex items-center justify-between shrink-0">
                             <span className="font-bold text-slate-800 flex items-center gap-2">
                               <MessageSquare size={16} className="text-blue-500" />
@@ -235,7 +243,7 @@ export default function Navbar({ projectId, role }: { projectId?: string; role?:
                             </span>
                           </div>
                           
-                          <div className="h-[450px] p-3 bg-white">
+                          <div className="h-[min(450px,calc(100dvh-12rem))] min-h-24 overflow-y-auto overscroll-contain p-2 sm:p-3 bg-white">
                             <DiscussionBoard 
                               projectId={safeProjectId} 
                               channelId={chapterId || 'general'} 
@@ -264,7 +272,7 @@ export default function Navbar({ projectId, role }: { projectId?: string; role?:
 
                 {/* 🌟 編輯器專屬：歷史紀錄與設定集 Popover */}
                 {isEditorPage && (
-                  <div className="flex items-center gap-2 mr-4 border-r pr-4">
+                  <div className="flex shrink-0 items-center xl:mr-4 xl:border-r xl:pr-4">
                     <button
                       onClick={() => {
                         if (activeOverlay === 'version') {
@@ -275,22 +283,24 @@ export default function Navbar({ projectId, role }: { projectId?: string; role?:
                         }
                       }}
                       className={cn(
-                        "px-3 py-1.5 rounded-lg transition-colors flex items-center gap-1.5 text-sm font-medium cursor-pointer",
+                        "min-h-10 min-w-10 px-2 xl:px-3 rounded-lg transition-colors flex items-center justify-center gap-1.5 text-sm font-medium cursor-pointer",
                         activeOverlay === 'version'
                           ? "bg-purple-600 hover:bg-purple-700 text-white shadow-sm"
                           : "bg-purple-50 hover:bg-purple-100 text-purple-700"
                       )}
+                      aria-label="歷史紀錄"
+                      aria-expanded={activeOverlay === "version"}
                       title="開啟版本歷史管理"
                     >
                       <History className="h-4 w-4" />
-                      <span>歷史紀錄</span>
+                      <span className="hidden xl:inline">歷史紀錄</span>
                     </button>
 
                   </div>
                 )}
 
                 {/* 通知小鈴鐺 */}
-                <div ref={notifRef} className="relative flex items-center mr-1">
+                <div ref={notifRef} className="flex items-center lg:relative xl:mr-1">
                   <button
                     type="button"
                     onClick={() => {
@@ -298,9 +308,11 @@ export default function Navbar({ projectId, role }: { projectId?: string; role?:
                       if (!notificationsOpen) fetchNotifications();
                       setMenuOpen(false);
                     }}
-                    className="relative p-2 text-slate-500 hover:text-slate-900 transition-colors rounded-full hover:bg-slate-100 cursor-pointer"
+                    aria-label="通知"
+                    aria-expanded={notificationsOpen}
+                    className="relative grid size-10 place-items-center text-slate-500 hover:text-slate-900 transition-colors rounded-full hover:bg-slate-100 cursor-pointer"
                   >
-                    <Bell size={20} />
+                    <Bell size={20} aria-hidden="true" />
                     {unreadCount > 0 && (
                       <span className="absolute top-1 right-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-red-500 text-[9px] font-bold text-white ring-2 ring-white">
                         {unreadCount > 99 ? '99+' : unreadCount}
@@ -309,7 +321,7 @@ export default function Navbar({ projectId, role }: { projectId?: string; role?:
                   </button>
 
                   {notificationsOpen && (
-                    <div className="absolute right-0 top-full mt-2 w-80 md:w-96 overflow-hidden rounded-2xl border border-border/80 bg-white shadow-xl shadow-slate-200/50 z-50">
+                    <div className="absolute inset-x-3 top-full mt-2 lg:left-auto lg:right-0 lg:w-96 overflow-hidden rounded-2xl border border-border/80 bg-white shadow-xl shadow-slate-200/50 z-50">
                       <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100 bg-slate-50/50">
                         <span className="font-bold text-slate-800">通知</span>
                         {unreadCount > 0 && (
@@ -322,7 +334,7 @@ export default function Navbar({ projectId, role }: { projectId?: string; role?:
                         )}
                       </div>
                       
-                      <div className="max-h-[400px] overflow-y-auto custom-scrollbar">
+                      <div className="max-h-[min(400px,calc(100dvh-9rem))] overflow-y-auto overscroll-contain custom-scrollbar">
                         {notifications.length === 0 ? (
                           <div className="py-10 text-center flex flex-col items-center">
                             <Bell className="h-8 w-8 text-slate-200 mb-2" />
@@ -383,16 +395,18 @@ export default function Navbar({ projectId, role }: { projectId?: string; role?:
                       setMenuOpen(!menuOpen);
                       setNotificationsOpen(false);
                     }}
-                    className="inline-flex items-center gap-2 rounded-full border border-border bg-white px-3 py-2 text-sm font-medium text-slate-950 shadow-sm transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-slate-300 cursor-pointer"
+                    aria-label={compactNovelNav ? "帳戶與導覽選單" : "帳戶選單"}
+                    aria-expanded={menuOpen}
+                    className="inline-flex min-h-10 min-w-10 justify-center items-center gap-2 rounded-full border border-border bg-white px-2 py-1 sm:px-3 text-sm font-medium text-slate-950 shadow-sm transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-slate-300 cursor-pointer"
                   >
                     <Avatar className="h-6 w-6">
                       <AvatarImage src={session?.user?.image || ""} />
                       <AvatarFallback>{session?.user?.name?.charAt(0) || "你"}</AvatarFallback>
                     </Avatar>
-                    <span className="hidden sm:inline">{session?.user?.name || "使用者"}</span>
+                    <span className="hidden max-w-28 truncate xl:inline">{session?.user?.name || "使用者"}</span>
                     <ChevronDown
                       className={cn(
-                        "h-4 w-4 text-slate-600 transition-transform",
+                        "hidden h-4 w-4 text-slate-600 transition-transform sm:block",
                         menuOpen ? "rotate-180" : "rotate-0"
                       )}
                     />
@@ -404,9 +418,19 @@ export default function Navbar({ projectId, role }: { projectId?: string; role?:
                         <p className="text-sm font-semibold text-slate-950">
                           {session?.user?.name}
                         </p>
-                        <p className="text-xs text-slate-500">{session?.user?.email || "無提供信箱"}</p>
+                        <p className="break-all text-xs text-slate-500">{session?.user?.email || "無提供信箱"}</p>
                       </div>
                       <div className="border-t border-border/70" />
+                      {compactNovelNav && (
+                        <div className="border-b border-border/70 lg:hidden">
+                          <Link href="/explore" onClick={() => setMenuOpen(false)} className="block px-4 py-3 text-sm text-slate-700 hover:bg-slate-50">
+                            探索大廳
+                          </Link>
+                          <Link href="/novel_list" onClick={() => setMenuOpen(false)} className="block px-4 py-3 text-sm text-slate-700 hover:bg-slate-50">
+                            創作後台
+                          </Link>
+                        </div>
+                      )}
                       <button
                         type="button"
                         onClick={() => signOut()}

@@ -197,7 +197,7 @@ export default function RelationGraph({ highlightedIds, onNodeSelect, allSetting
   }, [onNodeSelect]);
 
   return (
-    <div className="h-full w-full rounded-lg border border-slate-200 bg-white min-h-[550px]">
+    <div className="h-full w-full rounded-lg border border-slate-200 bg-white min-h-[min(26rem,65dvh)] sm:min-h-[550px]">
       <ReactFlow nodes={nodes} edges={edges} onNodeClick={handleNodeClick} fitView>
         <Background gap={16} size={1.5} color="#cbd5e1" />
         <Controls />

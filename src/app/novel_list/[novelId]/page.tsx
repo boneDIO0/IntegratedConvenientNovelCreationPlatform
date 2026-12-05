@@ -3,7 +3,8 @@
 import { useState, useEffect } from 'react'
 import { useRouter, useParams } from 'next/navigation'
 import { DragDropContext, Droppable, Draggable, DropResult } from '@hello-pangea/dnd'
-import { GripVertical } from 'lucide-react'
+import { Ellipsis, GripVertical } from 'lucide-react'
+import { useEditorUI } from '@/contexts/EditorUIContext'
 
 interface Chapter {
   id: string;
@@ -17,6 +18,7 @@ export default function ChapterListPage() {
   const router = useRouter()
   const params = useParams()
   const novelId = params.novelId as string
+  const { isEditable } = useEditorUI()
 
   const [novelTitle, setNovelTitle] = useState('載入中...')
   const [chapters, setChapters] = useState<Chapter[]>([])
@@ -117,13 +119,18 @@ export default function ChapterListPage() {
   }
 
   // 處理右鍵點擊章節事件
-  const handleContextMenu = (e: React.MouseEvent, chapterId: string) => {
-    e.preventDefault() // 阻止瀏覽器預設的右鍵選單
+  const openChapterMenu = (chapterId: string, x: number, y: number) => {
     setContextMenu({
-      x: e.pageX,
-      y: e.pageY,
-      chapterId: chapterId,
+      chapterId,
+      x: Math.min(Math.max(x, 8), window.innerWidth - 152),
+      y: Math.min(Math.max(y, 8), window.innerHeight - 62),
     })
+  }
+
+  const handleContextMenu = (event: React.MouseEvent, chapterId: string) => {
+    if (!isEditable) return
+    event.preventDefault()
+    openChapterMenu(chapterId, event.clientX, event.clientY)
   }
 
   // 處理章節拖曳結束的邏輯
@@ -179,18 +186,18 @@ export default function ChapterListPage() {
   };
 
   if (isLoading) {
-    return <div className="min-h-screen flex items-center justify-center text-slate-500 font-medium">載入中...</div>
+    return <div className="h-full flex items-center justify-center text-slate-500 font-medium">載入中...</div>
   }
 
   return (
-    <div className="min-h-screen bg-[#f8f9fa] p-10">
+    <div className="min-h-full bg-[#f8f9fa] px-3 py-5 sm:p-10">
       <div className="max-w-4xl mx-auto">
 
-        <div className="flex justify-between items-center mb-8">
-          <h1 className="text-3xl font-bold text-gray-900">{novelTitle}</h1>
+        <div className="flex flex-wrap justify-between items-center gap-3 mb-5 sm:mb-8">
+          <h1 className="min-w-0 text-2xl font-bold text-gray-900 [overflow-wrap:anywhere] sm:text-3xl">{novelTitle}</h1>
           
           {/* 按鈕群組 */}
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             <a 
               href={`/api/projects/${novelId}/export?format=txt`}
               download
@@ -208,7 +215,7 @@ export default function ChapterListPage() {
               📘 DOCX
             </a>
 
-            <div className="w-px h-6 bg-slate-300 mx-1"></div> {/* 分隔線 */}
+            <div className="hidden sm:block w-px h-6 bg-slate-300 mx-1"></div> {/* 分隔線 */}
             <button 
               onClick={() => router.push(`/novel_list/${novelId}/settings`)}
               className="bg-white border border-slate-200 text-slate-700 px-4 py-2 rounded-lg font-semibold hover:bg-slate-50 hover:border-slate-300 transition-all flex items-center gap-2 shadow-sm"
@@ -231,8 +238,8 @@ export default function ChapterListPage() {
           onClick={() => router.push(`/novel_list/${novelId}/notes`)}
           className="mb-6 bg-amber-50 border-2 border-dashed border-amber-300 hover:border-amber-400 hover:bg-amber-100/60 rounded-xl p-3 flex items-center justify-between cursor-pointer transition-all group shadow-sm"
         >
-          <div className="flex items-center gap-4">
-            <div className="w-12 h-12 bg-white rounded-lg shadow-sm flex items-center justify-center text-2xl border border-amber-200 group-hover:scale-110 transition-transform">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-4">
+            <div className="w-12 h-12 shrink-0 bg-white rounded-lg shadow-sm flex items-center justify-center text-2xl border border-amber-200 group-hover:scale-110 transition-transform">
               💡
             </div>
             <div>
@@ -247,7 +254,7 @@ export default function ChapterListPage() {
 
         <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
           {chapters.length === 0 ? (
-            <div className="p-16 flex flex-col items-center justify-center text-slate-400">
+            <div className="px-3 py-10 sm:p-16 flex flex-col items-center justify-center text-slate-400">
               <p className="mb-4">這本小說還沒有任何章節</p>
               <button 
                 onClick={handleCreateChapter}
@@ -273,30 +280,50 @@ export default function ChapterListPage() {
                             {...provided.draggableProps}
                             style={provided.draggableProps.style as React.CSSProperties}
                             onContextMenu={(e) => handleContextMenu(e, chapter.id)}
-                            className={`p-3 transition-colors flex justify-between items-center group ${
+                            className={`px-1.5 py-2 sm:p-3 transition-colors flex justify-between items-center gap-1 sm:gap-2 group ${
                               snapshot.isDragging ? 'bg-blue-50 shadow-lg ring-1 ring-blue-200' : 'hover:bg-slate-50'
                             }`}
                           >
-                            <div className="flex items-center gap-3 flex-1">
+                            <div className="flex min-w-0 items-center gap-1 sm:gap-3 flex-1">
                               <div 
                                 {...provided.dragHandleProps}
-                                className="text-slate-300 hover:text-slate-500 cursor-grab active:cursor-grabbing p-2"
+                                className="text-slate-300 hover:text-slate-500 cursor-grab active:cursor-grabbing shrink-0 p-2"
                               >
                                 <GripVertical size={18} />
                               </div>
                               
                               {/* 點擊標題進入編輯器 */}
-                              <span 
+                              <button
+                                type="button"
                                 onClick={() => router.push(`/novel_list/${novelId}/editor/${chapter.id}`)}
-                                className="font-medium text-slate-700 group-hover:text-blue-600 transition-colors cursor-pointer flex-1 py-2"
+                                className="font-medium text-slate-700 group-hover:text-blue-600 transition-colors cursor-pointer flex-1 min-w-0 min-h-11 py-2 text-left [overflow-wrap:anywhere]"
                               >
                                 {chapter.title}
-                              </span>
+                              </button>
                             </div>
                             
-                            <div className="pl-4">
+                            <div className="shrink-0 whitespace-nowrap">
                               {renderStatusBadge(chapter.status)}
                             </div>
+                            {isEditable && (
+                              <button
+                                type="button"
+                                aria-label={chapter.title + ' 的章節選單'}
+                                aria-expanded={contextMenu.chapterId === chapter.id}
+                                className="grid size-11 shrink-0 place-items-center rounded-lg text-slate-500 hover:bg-slate-100"
+                                onClick={(event) => {
+                                  event.stopPropagation()
+                                  if (contextMenu.chapterId === chapter.id) {
+                                    setContextMenu({ x: 0, y: 0, chapterId: null })
+                                    return
+                                  }
+                                  const anchor = event.currentTarget.getBoundingClientRect()
+                                  openChapterMenu(chapter.id, anchor.right - 144, anchor.bottom + 4)
+                                }}
+                              >
+                                <Ellipsis size={18} aria-hidden="true" />
+                              </button>
+                            )}
                           </div>
                         )}
                       </Draggable>
@@ -311,9 +338,9 @@ export default function ChapterListPage() {
       </div>
 
       {/* 章節右鍵選單 UI */}
-      {contextMenu.chapterId && (
+      {isEditable && contextMenu.chapterId && (
         <div 
-          className="absolute z-50 bg-white border border-slate-200 shadow-xl rounded-lg overflow-hidden min-w-[140px] py-1"
+          className="fixed z-70 bg-white border border-slate-200 shadow-xl rounded-lg overflow-hidden w-36 py-1"
           style={{ 
             top: `${contextMenu.y}px`, 
             left: `${contextMenu.x}px` 
@@ -325,7 +352,7 @@ export default function ChapterListPage() {
               handleDeleteChapter(contextMenu.chapterId!);
               setContextMenu({ x: 0, y: 0, chapterId: null });
             }}
-            className="w-full text-left px-4 py-2 text-sm text-red-600 hover:bg-red-50 font-medium flex items-center gap-2 transition-colors"
+            className="w-full min-h-11 text-left px-4 py-2 text-sm text-red-600 hover:bg-red-50 font-medium flex items-center gap-2 transition-colors"
           >
             刪除此章節
           </button>

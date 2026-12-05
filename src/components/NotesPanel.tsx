@@ -259,11 +259,11 @@ export function NotesPanel({ projectId, isWidget = false, isEditable = true }: N
   }
 
   return (
-    <div className={`flex w-full overflow-hidden bg-amber-50/10 ${isWidget ? 'h-[500px] flex-col' : 'h-screen flex-row'}`}>
+    <div className={`flex w-full overflow-hidden bg-amber-50/10 ${isWidget ? 'min-h-0 flex-1 flex-col' : 'h-full flex-col md:flex-row'}`}>
       
       {(!isWidget || !selectedNote) && (
-        <aside className={`${isWidget ? 'w-full flex-1' : 'w-72 border-r border-amber-200'} bg-white flex flex-col`}>
-          <div className="p-4 border-b border-amber-100 bg-amber-50">
+        <aside className={`${isWidget ? 'w-full min-h-0 flex-1' : 'w-full min-h-0 flex-1 md:w-72 md:flex-none md:border-r border-amber-200'} bg-white flex-col ${!isWidget && selectedNote ? 'hidden md:flex' : 'flex'}`}>
+          <div className="p-4 pr-14 border-b border-amber-100 bg-amber-50">
             <h2 className="text-lg font-bold text-amber-900 flex items-center gap-2">
               💡 靈感記事板
             </h2>
@@ -275,7 +275,7 @@ export function NotesPanel({ projectId, isWidget = false, isEditable = true }: N
                 <div className="flex items-center justify-between mb-2 px-1">
                   <h3 className="text-xs font-bold text-amber-700 uppercase tracking-wider">{group.category}</h3>
                   {isEditable && (
-                    <button onClick={() => handleAddNote(group.category)} className="text-amber-500 hover:text-amber-700">
+                    <button type="button" aria-label={"在 " + group.category + " 新增筆記"} onClick={() => handleAddNote(group.category)} className="grid size-10 place-items-center rounded-lg text-amber-600 hover:bg-amber-50 hover:text-amber-700">
                       <Plus size={14} />
                     </button>
                   )}
@@ -300,7 +300,7 @@ export function NotesPanel({ projectId, isWidget = false, isEditable = true }: N
                             })
                             .catch(e => console.error("無法拉取完整筆記:", e));
                         }}
-                        className={`w-full text-left px-3 py-2 rounded-lg text-sm transition-all truncate ${
+                        className={`w-full min-h-11 text-left pl-3 pr-12 py-2 rounded-lg text-sm transition-all truncate ${
                           selectedNote?.id === note.id 
                             ? 'bg-amber-100 text-amber-900 font-semibold' 
                             : 'text-slate-600 hover:bg-amber-50 hover:text-amber-800'
@@ -310,8 +310,10 @@ export function NotesPanel({ projectId, isWidget = false, isEditable = true }: N
                       </button>
                       {isEditable && (
                         <button 
+                          type="button"
+                          aria-label={"刪除 " + note.name}
                           onClick={() => handleDeleteNote(note.id)}
-                          className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-red-500 opacity-0 group-hover:opacity-100 transition-opacity"
+                          className="absolute right-0 top-1/2 grid size-10 -translate-y-1/2 place-items-center rounded-lg text-slate-500 hover:bg-red-50 hover:text-red-500 transition-colors"
                         >
                           <Trash2 size={14} />
                         </button>
@@ -335,7 +337,7 @@ export function NotesPanel({ projectId, isWidget = false, isEditable = true }: N
       )}
 
       {selectedNote && (
-        <main className={`flex-1 flex flex-col min-w-0 bg-white ${isWidget ? 'h-full' : ''}`}>
+        <main className={`flex-1 flex flex-col min-h-0 min-w-0 bg-white ${isWidget ? 'h-full' : ''}`}>
           {externalUpdate && (
             <div className="bg-amber-100 text-amber-800 px-4 py-2.5 flex flex-col gap-2 text-sm shadow-sm border-b border-amber-200 shrink-0">
               <div className="flex items-center gap-2 font-medium">
@@ -359,17 +361,15 @@ export function NotesPanel({ projectId, isWidget = false, isEditable = true }: N
             </div>
           )}
 
-          <div className="px-5 py-4 border-b border-amber-100 flex items-center justify-between shrink-0 bg-white">
-            <div className="flex items-center gap-3 w-full pr-2">
-              {isWidget && (
-                <button onClick={() => {
-                  if (!confirmLeave()) return; // 攔截返回按鈕
-                  setSelectedNote(null);
-                  setExternalUpdate(null);
-                }} className="p-1 hover:bg-amber-100 rounded-md text-amber-700 transition-colors shrink-0">
-                  <ArrowLeft size={18} />
-                </button>
-              )}
+          <div className="px-2 py-2 sm:px-5 sm:py-4 border-b border-amber-100 flex items-center justify-between shrink-0 bg-white">
+            <div className="flex min-w-0 flex-1 items-center gap-1 sm:gap-3 pr-2">
+              <button type="button" aria-label="返回筆記列表" onClick={() => {
+                if (!confirmLeave()) return;
+                setSelectedNote(null);
+                setExternalUpdate(null);
+              }} className={"grid size-10 place-items-center hover:bg-amber-100 rounded-md text-amber-700 transition-colors shrink-0 " + (isWidget ? "" : "md:hidden")}>
+                <ArrowLeft size={18} />
+              </button>
               <h1 className="text-lg font-bold text-slate-800 truncate flex-1">
                 {selectedNote.name}
                 {hasChanges && <span className="text-amber-500 ml-2 text-sm">*未儲存</span>}
@@ -392,7 +392,7 @@ export function NotesPanel({ projectId, isWidget = false, isEditable = true }: N
             )}
           </div>
 
-          <div className="flex-1 overflow-y-auto p-5 bg-slate-50/50 custom-scrollbar relative">
+          <div className="flex-1 overflow-y-auto p-3 sm:p-5 bg-slate-50/50 custom-scrollbar relative">
             {ActiveFormComponent && (
               <ActiveFormComponent
                 key={selectedNote.id}
@@ -408,7 +408,7 @@ export function NotesPanel({ projectId, isWidget = false, isEditable = true }: N
       )}
 
       {!isWidget && !selectedNote && (
-        <main className="flex-1 flex flex-col items-center justify-center bg-slate-50/50 min-w-0">
+        <main className="hidden md:flex flex-1 flex-col items-center justify-center bg-slate-50/50 min-w-0">
           <div className="w-20 h-20 mb-4 rounded-2xl bg-amber-100 text-amber-500 flex items-center justify-center text-3xl shadow-sm">
             💡
           </div>

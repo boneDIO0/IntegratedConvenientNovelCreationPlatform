@@ -120,10 +120,11 @@ export default function AssistantChat({ projectId }: AssistantChatProps) {
   };
 
   return (
-    <div className="fixed bottom-6 right-6 z-50 font-sans">
+    <div className="fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] right-3 z-40 sm:bottom-6 sm:right-6 font-sans">
       {/* 🔮 右下角浮動發光按鈕 */}
       {!isOpen && (
         <button
+          aria-label="開啟靈感創作助理"
           onClick={() => setIsOpen(true)}
           className="flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-indigo-600 to-violet-600 text-white shadow-xl hover:scale-105 active:scale-95 transition-all duration-200 cursor-pointer group"
         >
@@ -136,7 +137,7 @@ export default function AssistantChat({ projectId }: AssistantChatProps) {
 
       {/* 💬 對話視窗本體 */}
       {isOpen && (
-        <div className="flex h-[550px] w-[380px] flex-col rounded-2xl border border-stone-200 bg-white shadow-2xl transition-all duration-300 animate-in slide-in-from-bottom-5">
+        <div className="flex h-[min(550px,calc(100dvh-5.5rem))] w-[min(380px,calc(100vw-1.5rem))] flex-col rounded-2xl border border-stone-200 bg-white shadow-2xl transition-all duration-300 animate-in slide-in-from-bottom-5">
           
           {/* 頂部 Header */}
           <div className="flex items-center justify-between rounded-t-2xl border-b border-stone-100 bg-stone-50 px-4 py-3">
@@ -160,6 +161,7 @@ export default function AssistantChat({ projectId }: AssistantChatProps) {
                 </button>
               )}
               <button
+                aria-label="關閉靈感創作助理"
                 onClick={() => setIsOpen(false)}
                 className="rounded-lg p-1.5 text-stone-400 hover:bg-stone-200/60 hover:text-stone-700 transition-colors cursor-pointer"
               >
@@ -169,7 +171,7 @@ export default function AssistantChat({ projectId }: AssistantChatProps) {
           </div>
 
           {/* 訊息對話區域 */}
-          <div className="flex-grow overflow-y-auto p-4 space-y-4 bg-stone-50/30">
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 sm:p-4 space-y-4 bg-stone-50/30">
             {messages.length === 0 ? (
               <div className="flex h-full flex-col items-center justify-center text-center p-6 space-y-2">
                 <Bot className="h-10 w-10 text-stone-300" />

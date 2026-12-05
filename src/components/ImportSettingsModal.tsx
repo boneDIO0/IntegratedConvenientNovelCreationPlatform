@@ -65,14 +65,14 @@ export default function ImportSettingsModal({ currentProjectId, onClose, onSucce
 
   return (
     <div className="fixed inset-0 bg-slate-900/40 z-[100] flex items-center justify-center backdrop-blur-sm p-4 animate-in fade-in duration-200">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden flex flex-col slide-in-from-bottom-4 animate-in duration-300">
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-hidden flex flex-col slide-in-from-bottom-4 animate-in duration-300">
         <div className="p-5 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
           <h2 className="text-lg font-bold flex items-center gap-2 text-slate-800">
             <Download size={20} className="text-blue-500" /> 從現有作品匯入設定
           </h2>
         </div>
         
-        <div className="p-6 space-y-4">
+        <div className="min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-4">
           {isLoading ? (
             <div className="text-center py-6 text-slate-400 text-sm">載入作品列表中...</div>
           ) : projects.length === 0 ? (
