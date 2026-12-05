@@ -13,6 +13,8 @@ interface InviteData {
   inviterImage: string | null;
   role: string;
   expiresAt: string;
+  alreadyMember?: boolean;
+  projectId?: string;
 }
 
 export default function InvitePage({ params }: { params: Promise<{ token: string }> }) {
@@ -29,16 +31,28 @@ export default function InvitePage({ params }: { params: Promise<{ token: string
   const [errorMessage, setErrorMessage] = useState('');
   const [isAccepting, setIsAccepting] = useState(false);
 
-  // 📥 1. 頁面載入時，先去查詢這張邀請函的狀態
+  // 📥 1. 頁面載入（或登入完成）時查詢邀請函狀態；若已在專案內直接導向專案頁面
   useEffect(() => {
+    if (!token || status === 'loading') return;
+
+    let cancelled = false;
+
     const fetchInvitation = async () => {
       try {
-        const res = await fetch(`/api/invitations/${token}`);
+        const res = await fetch(`/api/invitations/${token}`, { cache: 'no-store' });
         const data = await res.json();
+
+        if (cancelled) return;
 
         if (!res.ok) {
           setInviteStatus('error');
           setErrorMessage(data.error || '無法讀取邀請資訊');
+          setLoading(false);
+          return;
+        }
+
+        if (data.status === 'valid' && data.data?.alreadyMember && data.data?.projectId) {
+          router.replace(`/novel_list/${data.data.projectId}`);
           return;
         }
 
@@ -48,16 +62,22 @@ export default function InvitePage({ params }: { params: Promise<{ token: string
         } else {
           setErrorMessage(data.error);
         }
-      } catch (err) {
-        setInviteStatus('error');
-        setErrorMessage('伺服器連線異常，請稍後再試');
-      } finally {
         setLoading(false);
+      } catch {
+        if (!cancelled) {
+          setInviteStatus('error');
+          setErrorMessage('伺服器連線異常，請稍後再試');
+          setLoading(false);
+        }
       }
     };
 
-    if (token) fetchInvitation();
-  }, [token]);
+    void fetchInvitation();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [token, status, router]);
 
   // 🚀 2. 點擊接受邀請的處理邏輯
   const handleAccept = async () => {

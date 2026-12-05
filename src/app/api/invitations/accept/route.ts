@@ -45,9 +45,12 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: '找不到您的使用者資料' }, { status: 404 });
     }
 
-    // 防呆：房主不能點擊自己的邀請連結
+    // 若為專案擁有者，直接導向該專案頁面
     if (invitation.project.ownerId === user.id) {
-      return NextResponse.json({ error: '您已經是此專案的擁有者囉！' }, { status: 400 });
+      return NextResponse.json({
+        message: '您已經是此專案的擁有者！即將為您導向專案...',
+        projectId: invitation.projectId
+      }, { status: 200 });
     }
 
     // 檢查使用者是否已為該專案成員（若先前被軟刪除則恢復資格）
