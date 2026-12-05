@@ -13,12 +13,13 @@ import { SelectionSettingsTooltip } from '@/components/SelectionSettingsTooltip'
 import { SettingItem } from '@/types'
 import 'katex/dist/katex.min.css'
 import { MathExtension } from '@aarkue/tiptap-math-extension'
-import { Eye, EyeOff, Lightbulb, ExternalLink, Download, ChevronDown, X, AlertTriangle, Copy, Check, Archive } from 'lucide-react'
+import { Eye, EyeOff, Lightbulb, ExternalLink, Download, ChevronDown, X, GitMerge } from 'lucide-react'
 import { useSession } from 'next-auth/react'
 import { SettingsPopover } from '@/components/SettingsPopover'
 import { cn } from '@/lib/utils'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { isSameRevision } from '@/lib/optimistic-lock'
+import { ChapterConflictModal } from '@/components/ChapterConflictModal'
+import type { ChapterSnapshot, TiptapDoc } from '@/lib/chapter-merge'
 
 interface EditorProps {
   novelId: string;
@@ -30,10 +31,21 @@ interface EditorProps {
   initialStatus?: string;
 }
 
-interface ConflictState {
+interface RemoteChapterSnapshot {
+  title: string;
+  content: unknown;
+  status: string;
+  updatedAt: string | null;
   authorName: string;
-  latestUpdatedAt: string | null;
-  message: string;
+}
+
+interface ActiveConflictModal {
+  modalKey: string;
+  base: ChapterSnapshot;
+  local: ChapterSnapshot;
+  remote: RemoteChapterSnapshot;
+  targetStatus: string;
+  versionName: string | null;
 }
 
 const EXPORT_FORMATS = [
@@ -74,16 +86,23 @@ export default function Editor({ novelId, chapterId, initialTitle, initialConten
   const [chapterStatus, setChapterStatus] = useState(initialStatus)
   const [isOnline, setIsOnline] = useState(true)
   const { data: session } = useSession();
-  const [conflictState, setConflictState] = useState<ConflictState | null>(null);
-  const [isResolvingConflict, setIsResolvingConflict] = useState(false);
-  const [copiedLocalText, setCopiedLocalText] = useState(false);
-  const baseUpdatedAtRef = useRef<string | null>(initialUpdatedAt);
+  const [hasPendingRemoteUpdate, setHasPendingRemoteUpdate] = useState(false);
+  const [activeConflict, setActiveConflict] = useState<ActiveConflictModal | null>(null);
+  const [isMergingConflict, setIsMergingConflict] = useState(false);
+  const [isBackingUpConflict, setIsBackingUpConflict] = useState(false);
+  const [conflictModalError, setConflictModalError] = useState<string | null>(null);
+  const [conflictBackupMsg, setConflictBackupMsg] = useState<string | null>(null);
+
+  const baseSnapshotRef = useRef<ChapterSnapshot>({
+    title: initialTitle,
+    content: initialContent,
+    updatedAt: initialUpdatedAt,
+  });
   const isDirtyRef = useRef<boolean>(false);
   const localEditSeqRef = useRef<number>(0);
   const lastUnloadSavedSeqRef = useRef<number>(-1);
   const isSyncingRef = useRef<boolean>(false);
-  const conflictRef = useRef<ConflictState | null>(null);
-  const autoSyncTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const hasPendingConflictRef = useRef<boolean>(false);
   const [isNotesOpen, setIsNotesOpen] = useState<boolean | null>(null);
   const [isToolsOpen, setIsToolsOpen] = useState(false);
   const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
@@ -92,9 +111,9 @@ export default function Editor({ novelId, chapterId, initialTitle, initialConten
   const [allSettings, setAllSettings] = useState<SettingItem[]>([]);
   const editorContainerRef = useRef<HTMLDivElement>(null);
 
-  const updateConflictState = useCallback((next: ConflictState | null) => {
-    conflictRef.current = next;
-    setConflictState(next);
+  const setPendingConflictFlag = useCallback((flag: boolean) => {
+    hasPendingConflictRef.current = flag;
+    setHasPendingRemoteUpdate(flag);
   }, []);
 
   const {
@@ -177,7 +196,7 @@ export default function Editor({ novelId, chapterId, initialTitle, initialConten
 
       isDirtyRef.current = true
       localEditSeqRef.current += 1
-      setSaveStatus(conflictRef.current ? '⚠️ 版本衝突（本地編輯已暫存，暫停自動存檔）' : '編輯中...')
+      setSaveStatus(hasPendingConflictRef.current ? '⚠️ 遠端有新版（按存檔進行衝突合併）' : '編輯中...')
 
       if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current)
 
@@ -191,12 +210,12 @@ export default function Editor({ novelId, chapterId, initialTitle, initialConten
           JSON.stringify({
             title: currentTitle,
             content,
-            baseUpdatedAt: baseUpdatedAtRef.current,
+            baseUpdatedAt: baseSnapshotRef.current.updatedAt,
             savedAt: Date.now(),
           })
         )
-        if (conflictRef.current) {
-          setSaveStatus('⚠️ 版本衝突（本機已暫存，未自動覆蓋）')
+        if (hasPendingConflictRef.current) {
+          setSaveStatus('⚠️ 遠端有新版（本機已暫存，按存檔進行衝突合併）')
         } else {
           setSaveStatus(navigator.onLine ? '本機已暫存' : '⚠️ 離線中 (內容已暫存本機)')
         }
@@ -204,8 +223,8 @@ export default function Editor({ novelId, chapterId, initialTitle, initialConten
     }
   })
 
-  // 靜默套用遠端最新章節（不觸發 onUpdate，不會誤標記為本地未存修改）
-  const applyRemoteChapterSilently = useCallback(
+  // 靜默套用章節內容（用於合併完成後同步畫面，不觸發 onUpdate）
+  const applyChapterSilently = useCallback(
     (
       data: {
         title?: string;
@@ -213,8 +232,7 @@ export default function Editor({ novelId, chapterId, initialTitle, initialConten
         status?: string;
         updatedAt?: string | null;
       },
-      statusText: string,
-      resetToSavedAfterMs?: number
+      statusText: string
     ) => {
       if (!editor) return;
 
@@ -240,28 +258,47 @@ export default function Editor({ novelId, chapterId, initialTitle, initialConten
         setChapterStatus(data.status);
       }
 
-      if (data.updatedAt) {
-        baseUpdatedAtRef.current = String(data.updatedAt);
-      }
+      baseSnapshotRef.current = {
+        title: typeof data.title === 'string' ? data.title : baseSnapshotRef.current.title,
+        content: data.content ?? baseSnapshotRef.current.content,
+        updatedAt: data.updatedAt ? String(data.updatedAt) : baseSnapshotRef.current.updatedAt,
+      };
 
       isDirtyRef.current = false;
       localStorage.removeItem(LOCAL_STORAGE_KEY);
-      updateConflictState(null);
+      setPendingConflictFlag(false);
       setSaveStatus(statusText);
-
-      if (autoSyncTimerRef.current) {
-        clearTimeout(autoSyncTimerRef.current);
-        autoSyncTimerRef.current = null;
-      }
-      if (resetToSavedAfterMs) {
-        autoSyncTimerRef.current = setTimeout(() => {
-          if (!isDirtyRef.current && !conflictRef.current) {
-            setSaveStatus('● 已儲存');
-          }
-        }, resetToSavedAfterMs);
-      }
     },
-    [editor, LOCAL_STORAGE_KEY, updateConflictState]
+    [editor, LOCAL_STORAGE_KEY, setPendingConflictFlag]
+  );
+
+  // 將 409 回應轉換為標準化的遠端版本快照
+  const parseRemoteConflictSnapshot = useCallback(
+    (conflictData: {
+      latestChapter?: {
+        title?: string;
+        content?: unknown;
+        status?: string;
+        updatedAt?: string | null;
+        lastAuthorId?: string | null;
+        lastAuthorName?: string | null;
+      };
+    }): RemoteChapterSnapshot => {
+      const latest = conflictData.latestChapter;
+      const authorName =
+        latest?.lastAuthorId && session?.user?.id && latest.lastAuthorId === session.user.id
+          ? '你的另一個分頁'
+          : latest?.lastAuthorName || '其他協作者';
+
+      return {
+        title: typeof latest?.title === 'string' ? latest.title : '',
+        content: latest?.content ?? null,
+        status: typeof latest?.status === 'string' ? latest.status : chapterStatus,
+        updatedAt: latest?.updatedAt ? String(latest.updatedAt) : null,
+        authorName,
+      };
+    },
+    [session?.user?.id, chapterStatus]
   );
 
   // 統一序列化存檔通道：強制帶上 expectedUpdatedAt 樂觀鎖並處理 409 Conflict
@@ -274,15 +311,15 @@ export default function Editor({ novelId, chapterId, initialTitle, initialConten
       commitMsg?: string;
       name?: string | null;
       isAutoSave?: boolean;
-      forceOverwrite?: boolean;
       expectedUpdatedAt?: string | null;
       interactive?: boolean;
-    }): Promise<{ ok: boolean; conflict: boolean }> => {
+    }): Promise<{ ok: boolean; conflict: boolean; remoteSnapshot?: RemoteChapterSnapshot }> => {
       if (isSyncingRef.current) {
         return { ok: false, conflict: false };
       }
 
-      if (!options.forceOverwrite && conflictRef.current) {
+      // 背景自動存檔若已知遠端有新版，暫停送出（但手動存檔 interactive=true 一律送出以取得最新遠端版本開啟合併視窗）
+      if (!options.interactive && hasPendingConflictRef.current) {
         return { ok: false, conflict: true };
       }
 
@@ -295,7 +332,7 @@ export default function Editor({ novelId, chapterId, initialTitle, initialConten
       const expectedRevision =
         options.expectedUpdatedAt !== undefined
           ? options.expectedUpdatedAt
-          : baseUpdatedAtRef.current;
+          : baseSnapshotRef.current.updatedAt;
 
       try {
         const res = await fetch(`/api/projects/${novelId}/chapters/${chapterId}`, {
@@ -310,23 +347,21 @@ export default function Editor({ novelId, chapterId, initialTitle, initialConten
             name: options.name ?? null,
             isAutoSave: Boolean(options.isAutoSave),
             expectedUpdatedAt: expectedRevision,
-            forceOverwrite: Boolean(options.forceOverwrite),
+            forceOverwrite: false,
           }),
         });
 
         if (res.status === 409) {
           const conflictData = await res.json().catch(() => ({}));
-          const latest = conflictData.latestChapter;
-          updateConflictState({
-            authorName: latest?.lastAuthorName || '其他協作者或分頁',
-            latestUpdatedAt: latest?.updatedAt ? String(latest.updatedAt) : null,
-            message:
-              conflictData.error ||
-              '此章節已被其他協作者或分頁更新，已取消本次存檔以避免覆蓋。',
-          });
-          setSaveStatus('⚠️ 偵測到版本衝突（已暫停自動存檔）');
+          const remoteSnapshot = parseRemoteConflictSnapshot(conflictData);
+          setPendingConflictFlag(true);
+          if (options.interactive) {
+            setSaveStatus('⚠️ 偵測到版本衝突，請進行段落合併');
+          } else {
+            setSaveStatus('⚠️ 遠端有新版（存檔時進入衝突管理）');
+          }
           void fetchVersions(novelId, chapterId);
-          return { ok: false, conflict: true };
+          return { ok: false, conflict: true, remoteSnapshot };
         }
 
         if (!res.ok) {
@@ -334,11 +369,15 @@ export default function Editor({ novelId, chapterId, initialTitle, initialConten
         }
 
         const savedChapter = await res.json();
-        if (savedChapter?.updatedAt) {
-          baseUpdatedAtRef.current = String(savedChapter.updatedAt);
-        }
+        baseSnapshotRef.current = {
+          title: options.title,
+          content: options.content,
+          updatedAt: savedChapter?.updatedAt
+            ? String(savedChapter.updatedAt)
+            : baseSnapshotRef.current.updatedAt,
+        };
 
-        updateConflictState(null);
+        setPendingConflictFlag(false);
         setChapterStatus(options.status);
 
         // 若送出請求期間使用者沒有繼續輸入新字，才清除髒狀態與本機暫存
@@ -355,13 +394,12 @@ export default function Editor({ novelId, chapterId, initialTitle, initialConten
         }
       }
     },
-    [novelId, chapterId, LOCAL_STORAGE_KEY, updateConflictState, fetchVersions]
+    [novelId, chapterId, LOCAL_STORAGE_KEY, setPendingConflictFlag, fetchVersions, parseRemoteConflictSnapshot]
   );
 
   useEffect(() => {
     return () => {
       if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
-      if (autoSyncTimerRef.current) clearTimeout(autoSyncTimerRef.current);
     };
   }, []);
 
@@ -394,19 +432,19 @@ export default function Editor({ novelId, chapterId, initialTitle, initialConten
     }
   }, [previewVersion, editor, isEditable, initialTitle])
 
-  // 每 3 分鐘背景自動存檔（帶樂觀鎖；發生衝突時自動暫停）
+  // 每 3 分鐘背景自動存檔（帶樂觀鎖；若遇遠端新版則靜默暫停，絕不打斷寫作）
   useEffect(() => {
     if (!isEditable || previewVersion) return;
 
     const autoSaveInterval = setInterval(async () => {
-      if (!navigator.onLine || isSyncingRef.current || conflictRef.current || !editor) return;
+      if (!navigator.onLine || isSyncingRef.current || hasPendingConflictRef.current || !editor) return;
       if (!isDirtyRef.current) return;
 
       const draftData = localStorage.getItem(LOCAL_STORAGE_KEY);
       const titleInput = document.getElementById('doc-title') as HTMLInputElement | null;
       let payloadTitle = titleInput ? titleInput.value : initialTitle;
       let payloadContent = editor.getJSON();
-      let payloadBaseUpdatedAt = baseUpdatedAtRef.current;
+      let payloadBaseUpdatedAt = baseSnapshotRef.current.updatedAt;
 
       if (draftData) {
         try {
@@ -450,7 +488,7 @@ export default function Editor({ novelId, chapterId, initialTitle, initialConten
 
     const handleLeaveSave = () => {
       if (!navigator.onLine) return;
-      if (!isDirtyRef.current || conflictRef.current || isSyncingRef.current) return;
+      if (!isDirtyRef.current || hasPendingConflictRef.current || isSyncingRef.current) return;
       if (localEditSeqRef.current === lastUnloadSavedSeqRef.current) return;
 
       lastUnloadSavedSeqRef.current = localEditSeqRef.current;
@@ -469,7 +507,7 @@ export default function Editor({ novelId, chapterId, initialTitle, initialConten
           commitMsg: '系統自動存檔 (離開網頁)',
           status: chapterStatus,
           isAutoSave: true,
-          expectedUpdatedAt: baseUpdatedAtRef.current,
+          expectedUpdatedAt: baseSnapshotRef.current.updatedAt,
         }),
         keepalive: true,
       });
@@ -504,8 +542,8 @@ export default function Editor({ novelId, chapterId, initialTitle, initialConten
     const handleOnline = async () => {
       setIsOnline(true);
 
-      if (conflictRef.current) {
-        setSaveStatus('⚠️ 網路已恢復，請先處理版本衝突');
+      if (hasPendingConflictRef.current) {
+        setSaveStatus('⚠️ 網路已恢復，按存檔進入衝突管理');
         return;
       }
 
@@ -520,13 +558,13 @@ export default function Editor({ novelId, chapterId, initialTitle, initialConten
             status: chapterStatus,
             saveVersion: false,
             isAutoSave: true,
-            expectedUpdatedAt: parsed.baseUpdatedAt ?? baseUpdatedAtRef.current,
+            expectedUpdatedAt: parsed.baseUpdatedAt ?? baseSnapshotRef.current.updatedAt,
           });
 
           if (result.ok) {
             setSaveStatus('✅ 已恢復連線並同步完成');
             setTimeout(() => {
-              if (!isDirtyRef.current && !conflictRef.current) {
+              if (!isDirtyRef.current && !hasPendingConflictRef.current) {
                 setSaveStatus('● 已儲存');
               }
             }, 3000);
@@ -548,118 +586,23 @@ export default function Editor({ novelId, chapterId, initialTitle, initialConten
     };
   }, [chapterStatus, isEditable, LOCAL_STORAGE_KEY, saveToServer]);
 
-  // 輕量版本輪詢（每 15 秒）：沒衝突（無未存修改）自動靜默同步，有未存修改則暫停自動存檔並提示衝突
-  useEffect(() => {
-    if (previewVersion || !editor) return;
-
-    let cancelled = false;
-
-    const checkRemoteRevision = async () => {
-      if (cancelled || !navigator.onLine || isSyncingRef.current) return;
-
-      try {
-        const metaRes = await fetch(
-          `/api/projects/${novelId}/chapters/${chapterId}?metaOnly=1`,
-          { cache: 'no-store' }
-        );
-        if (!metaRes.ok || cancelled) return;
-
-        const meta = await metaRes.json();
-        const remoteUpdatedAt = meta?.updatedAt ? String(meta.updatedAt) : null;
-        if (!remoteUpdatedAt) return;
-
-        if (!baseUpdatedAtRef.current) {
-          baseUpdatedAtRef.current = remoteUpdatedAt;
-          return;
-        }
-
-        if (isSameRevision(remoteUpdatedAt, baseUpdatedAtRef.current)) {
-          return;
-        }
-
-        // 避免重複對同一個已提示的遠端版本重複彈窗
-        if (
-          conflictRef.current?.latestUpdatedAt &&
-          isSameRevision(conflictRef.current.latestUpdatedAt, remoteUpdatedAt)
-        ) {
-          return;
-        }
-
-        const remoteAuthorName =
-          meta.lastAuthorId && session?.user?.id && meta.lastAuthorId === session.user.id
-            ? '你的另一個分頁'
-            : meta.lastAuthorName || '其他協作者';
-
-        // 情況 A：目前沒有本地未存修改 -> 無衝突，直接靜默自動同步最新進度！
-        if (!isDirtyRef.current && !conflictRef.current) {
-          const fullRes = await fetch(`/api/projects/${novelId}/chapters/${chapterId}`, {
-            cache: 'no-store',
-          });
-          if (!fullRes.ok || cancelled) return;
-          const fullChapter = await fullRes.json();
-
-          // 再次確認抓取期間使用者沒有開始打字，確保絕不覆蓋剛輸入的文字
-          if (!isDirtyRef.current && !isSyncingRef.current && !conflictRef.current) {
-            applyRemoteChapterSilently(
-              fullChapter,
-              `🔄 已自動同步 ${remoteAuthorName} 的最新進度`,
-              4000
-            );
-            void fetchVersions(novelId, chapterId);
-            return;
-          }
-        }
-
-        // 情況 B：本地已有未存修改 -> 立即暫停自動存檔並顯示衝突處理列
-        updateConflictState({
-          authorName: remoteAuthorName,
-          latestUpdatedAt: remoteUpdatedAt,
-          message: `${remoteAuthorName} 已更新此章節內容。為避免覆蓋彼此進度，已暫停自動存檔。`,
-        });
-        setSaveStatus('⚠️ 偵測到遠端更新（已暫停自動存檔）');
-        void fetchVersions(novelId, chapterId);
-      } catch (err) {
-        console.error('輪詢章節版本失敗:', err);
-      }
-    };
-
-    const pollingInterval = setInterval(() => {
-      void checkRemoteRevision();
-    }, 15 * 1000);
-
-    return () => {
-      cancelled = true;
-      clearInterval(pollingInterval);
-    };
-  }, [
-    editor,
-    previewVersion,
-    novelId,
-    chapterId,
-    session?.user?.id,
-    applyRemoteChapterSilently,
-    updateConflictState,
-    fetchVersions,
-  ]);
-
-  // 衝突處理 1：將我的修改先安全備份為歷史快照（Checkpoint），再載入遠端最新版本
-  const handleBackupAndLoadLatest = async () => {
-    if (!editor || isResolvingConflict) return;
-    setIsResolvingConflict(true);
+  // 衝突視窗操作 1：僅將本地草稿另存為獨立歷史快照（Checkpoint），完全不覆蓋主文
+  const handleBackupConflictSnapshotOnly = async () => {
+    if (!activeConflict || isBackingUpConflict || isMergingConflict) return;
+    setIsBackingUpConflict(true);
+    setConflictModalError(null);
+    setConflictBackupMsg(null);
 
     try {
-      const titleInput = document.getElementById('doc-title') as HTMLInputElement | null;
-      const currentTitle = titleInput ? titleInput.value : initialTitle;
-
       const backupRes = await fetch(`/api/projects/${novelId}/chapters/${chapterId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          title: currentTitle,
-          content: editor.getJSON(),
+          title: activeConflict.local.title,
+          content: activeConflict.local.content,
           saveConflictSnapshotOnly: true,
           name: `衝突保留草稿 (${new Date().toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })})`,
-          commitMsg: `${currentTitle || '未命名章節'} - 衝突前保留的本地版本`,
+          commitMsg: `${activeConflict.local.title || '未命名章節'} - 衝突合併前保留的本地副本`,
         }),
       });
 
@@ -667,101 +610,83 @@ export default function Editor({ novelId, chapterId, initialTitle, initialConten
         throw new Error('備份衝突草稿失敗');
       }
 
-      const latestRes = await fetch(`/api/projects/${novelId}/chapters/${chapterId}`, {
-        cache: 'no-store',
-      });
-      if (!latestRes.ok) {
-        throw new Error('讀取最新版本失敗');
-      }
-
-      const latestChapter = await latestRes.json();
-      applyRemoteChapterSilently(latestChapter, '● 已備份草稿至版本歷史並載入最新版', 4000);
+      setConflictBackupMsg('已將您原本的草稿備份至「歷史版本」面板，主文內容尚未更動。');
       await fetchVersions(novelId, chapterId);
     } catch (error) {
-      console.error('備份並載入最新版本失敗:', error);
-      alert('處理失敗，請檢查網路狀態（您的文字仍完整保留在編輯器中）');
+      console.error('備份衝突草稿失敗:', error);
+      setConflictModalError('備份草稿失敗，請確認網路狀態後重試。');
     } finally {
-      setIsResolvingConflict(false);
+      setIsBackingUpConflict(false);
     }
   };
 
-  // 衝突處理 2：放棄本地未存修改，直接載入遠端最新版本
-  const handleLoadExternalUpdate = async () => {
-    if (!editor || isResolvingConflict) return;
-    if (!confirm('載入最新版本將會取代您畫面上尚未存檔的內容，確定要載入嗎？\n（若想保留目前文字，可改點「備份草稿並載入新版」）')) {
-      return;
-    }
-
-    setIsResolvingConflict(true);
-    try {
-      const res = await fetch(`/api/projects/${novelId}/chapters/${chapterId}`, {
-        cache: 'no-store',
-      });
-      if (res.ok) {
-        const data = await res.json();
-        applyRemoteChapterSilently(data, '● 已載入最新進度', 3000);
-        await fetchVersions(novelId, chapterId);
-      } else {
-        alert('載入失敗，請稍後再試');
-      }
-    } catch (error) {
-      console.error('載入最新進度失敗', error);
-      alert('載入失敗，請檢查網路狀態');
-    } finally {
-      setIsResolvingConflict(false);
-    }
-  };
-
-  // 衝突處理 3：複製目前編輯器文字以便手動合併
-  const handleCopyLocalText = async () => {
-    if (!editor) return;
-    try {
-      await navigator.clipboard.writeText(editor.getText());
-      setCopiedLocalText(true);
-      setTimeout(() => setCopiedLocalText(false), 2000);
-    } catch {
-      alert('無法自動複製，請手動全選文字複製。');
-    }
-  };
-
-  // 衝突處理 4：明確確認後以本地內容覆蓋遠端最新版本
-  const handleForceOverwrite = async () => {
-    if (!editor || isResolvingConflict) return;
-    if (
-      !confirm(
-        '確定要以你目前的內容覆蓋遠端最新版本嗎？\n（建議先確認對方修改內容，或先使用「備份草稿並載入新版」）'
-      )
-    ) {
-      return;
-    }
-
-    setIsResolvingConflict(true);
-    setSaveStatus('覆蓋儲存中...');
+  // 衝突視窗操作 2：提交創作者審閱後的合併結果（基於遠端最新修訂號安全寫入，絕不盲目覆蓋）
+  const handleConfirmConflictMerge = async (mergedTitle: string, mergedContent: TiptapDoc) => {
+    if (!activeConflict || isMergingConflict || isSyncingRef.current) return;
+    setIsMergingConflict(true);
+    setConflictModalError(null);
+    setSaveStatus('儲存合併結果中...');
 
     try {
-      const titleInput = document.getElementById('doc-title') as HTMLInputElement | null;
-      const currentTitle = titleInput ? titleInput.value : initialTitle;
       const result = await saveToServer({
-        title: currentTitle,
-        content: editor.getJSON(),
-        status: chapterStatus,
+        title: mergedTitle,
+        content: mergedContent,
+        status: activeConflict.targetStatus,
         saveVersion: true,
-        commitMsg: `${currentTitle || '未命名章節'} - 衝突覆蓋存檔`,
-        name: '衝突覆蓋版本',
+        commitMsg: `${mergedTitle || '未命名章節'} - 段落衝突合併存檔`,
+        name: activeConflict.versionName || '衝突合併版本',
         isAutoSave: false,
-        forceOverwrite: true,
+        expectedUpdatedAt: activeConflict.remote.updatedAt,
         interactive: true,
       });
 
       if (result.ok) {
-        setSaveStatus('● 已覆蓋並儲存');
+        applyChapterSilently(
+          {
+            title: mergedTitle,
+            content: mergedContent,
+            status: activeConflict.targetStatus,
+            updatedAt: baseSnapshotRef.current.updatedAt,
+          },
+          '● 已合併並儲存'
+        );
+        setActiveConflict(null);
+        setConflictBackupMsg(null);
         await fetchVersions(novelId, chapterId);
+        return;
+      }
+
+      // 若在創作者合併期間，又有其他協作者存了更新的一版 -> 保留剛才的合併成果並重新比對最新差異
+      if (result.conflict && result.remoteSnapshot) {
+        const freshRemote = result.remoteSnapshot;
+        setActiveConflict((prev) =>
+          prev
+            ? {
+                ...prev,
+                modalKey: `${freshRemote.updatedAt ?? 'conflict'}-${Date.now()}`,
+                base: {
+                  title: prev.remote.title,
+                  content: prev.remote.content,
+                  updatedAt: prev.remote.updatedAt,
+                },
+                local: {
+                  title: mergedTitle,
+                  content: mergedContent,
+                },
+                remote: freshRemote,
+              }
+            : null
+        );
+        setConflictModalError(
+          `${freshRemote.authorName} 在您合併期間又儲存了新版本，已保留您剛才的合併結果並重新比對最新差異。`
+        );
       }
     } catch (error) {
-      console.error('強制覆蓋失敗:', error);
+      console.error('儲存合併結果失敗:', error);
+      setConflictModalError('儲存失敗，請檢查網路狀態後再試一次（您的選擇皆仍保留在畫面上）。');
       setSaveStatus('❌ 儲存失敗');
     } finally {
-      setIsResolvingConflict(false);
+      setIsMergingConflict(false);
     }
   };
 
@@ -771,12 +696,16 @@ export default function Editor({ novelId, chapterId, initialTitle, initialConten
       draftBackupRef.current = null
       setPreviewVersion(null)
       editor.setEditable(isEditable)
-      if (latestRestoredUpdatedAt) {
-        baseUpdatedAtRef.current = latestRestoredUpdatedAt
+      const titleInput = document.getElementById('doc-title') as HTMLInputElement | null
+      baseSnapshotRef.current = {
+        title: titleInput ? titleInput.value : baseSnapshotRef.current.title,
+        content: latestRestoredContent,
+        updatedAt: latestRestoredUpdatedAt ?? baseSnapshotRef.current.updatedAt,
       }
       isDirtyRef.current = false
       localStorage.removeItem(LOCAL_STORAGE_KEY)
-      updateConflictState(null)
+      setPendingConflictFlag(false)
+      setActiveConflict(null)
       setLatestRestoredContent(null)
       setLatestRestoredUpdatedAt(null)
       setSaveStatus('● 已還原版本並儲存')
@@ -790,19 +719,14 @@ export default function Editor({ novelId, chapterId, initialTitle, initialConten
     isEditable,
     setPreviewVersion,
     LOCAL_STORAGE_KEY,
-    updateConflictState,
+    setPendingConflictFlag,
   ])
 
   const handleSave = useCallback(async (newStatus?: string) => {
-    if (!isEditable || !editor || isSaving || isSyncingRef.current || previewVersion) return
+    if (!isEditable || !editor || isSaving || isSyncingRef.current || previewVersion || activeConflict) return
 
     if (!navigator.onLine) {
       alert('目前處於離線狀態，請等網路恢復後再儲存喔！\n（別擔心，您的進度已安全暫存在瀏覽器中）');
-      return;
-    }
-
-    if (conflictRef.current) {
-      alert('目前偵測到版本衝突，請使用上方衝突提示列的按鈕處理（建議點選「備份草稿並載入新版」，避免覆蓋協作者的進度）。');
       return;
     }
 
@@ -812,8 +736,8 @@ export default function Editor({ novelId, chapterId, initialTitle, initialConten
 
     const targetStatus = typeof newStatus === 'string' ? newStatus : chapterStatus
 
-    let versionName = null;
-    if (!newStatus) {
+    let versionName: string | null = null;
+    if (!newStatus && !hasPendingConflictRef.current) {
       const userInput = window.prompt(
           "請為這次的存檔命名 (選填)：\n例如：第一章初稿、重寫戰鬥場景", 
           ""
@@ -843,24 +767,40 @@ export default function Editor({ novelId, chapterId, initialTitle, initialConten
       if (result.ok) {
         setSaveStatus('● 已儲存')
         await fetchVersions(novelId, chapterId)
+      } else if (result.conflict && result.remoteSnapshot) {
+        setConflictModalError(null)
+        setConflictBackupMsg(null)
+        setActiveConflict({
+          modalKey: `${result.remoteSnapshot.updatedAt ?? 'conflict'}-${Date.now()}`,
+          base: { ...baseSnapshotRef.current },
+          local: {
+            title: currentTitle,
+            content: currentContent,
+          },
+          remote: result.remoteSnapshot,
+          targetStatus,
+          versionName,
+        })
       }
     } catch (error) {
       console.error(error)
       setSaveStatus('❌ 儲存失敗')
     }
-  }, [editor, isSaving, novelId, chapterId, initialTitle, fetchVersions, chapterStatus, previewVersion, saveToServer])
+  }, [editor, isEditable, isSaving, novelId, chapterId, initialTitle, fetchVersions, chapterStatus, previewVersion, activeConflict, saveToServer])
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) {
         e.preventDefault();
-        handleSave();
+        if (!activeConflict) {
+          void handleSave();
+        }
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleSave]);
+  }, [handleSave, activeConflict]);
 
   if (!editor) return null
 
@@ -880,10 +820,11 @@ export default function Editor({ novelId, chapterId, initialTitle, initialConten
   }
 
   const getStatusColor = () => {
-    if (saveStatus.includes('衝突') || saveStatus.includes('斷線') || saveStatus.includes('離線') || saveStatus.includes('失敗')) return 'text-red-500 font-bold';
+    if (saveStatus.includes('斷線') || saveStatus.includes('離線') || saveStatus.includes('失敗')) return 'text-red-500 font-bold';
+    if (saveStatus.includes('衝突') || saveStatus.includes('遠端有新版')) return 'text-amber-600 font-bold';
     if (saveStatus.includes('本機已暫存')) return 'text-blue-500 font-medium';
     if (saveStatus.includes('同步') || saveStatus.includes('連線')) return 'text-purple-600 font-bold';
-    if (saveStatus.includes('已儲存') || saveStatus.includes('已載入') || saveStatus.includes('已還原') || saveStatus.includes('已備份')) return 'text-emerald-600 font-medium';
+    if (saveStatus.includes('已儲存') || saveStatus.includes('已合併') || saveStatus.includes('已載入') || saveStatus.includes('已還原') || saveStatus.includes('已備份')) return 'text-emerald-600 font-medium';
     return 'text-amber-500 font-medium';
   };
 
@@ -967,59 +908,6 @@ export default function Editor({ novelId, chapterId, initialTitle, initialConten
         </div>
       )}
 
-      {/* 樂觀鎖版本衝突處理 Banner */}
-      {conflictState && !previewVersion && (
-        <div className="bg-amber-50 text-amber-950 px-3 sm:px-6 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 text-sm shadow-md z-40 border-b border-amber-300 animate-in slide-in-from-top duration-300 shrink-0">
-          <div className="flex items-start gap-2 font-medium min-w-0">
-            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-            <div className="min-w-0">
-              <p className="font-bold text-amber-900">
-                偵測到版本衝突：{conflictState.authorName} 已更新此章節
-              </p>
-              <p className="text-xs text-amber-800/90 mt-0.5">
-                {conflictState.message} 您的文字仍安全保留在畫面上。
-              </p>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={handleBackupAndLoadLatest}
-              disabled={isResolvingConflict}
-              className="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-3 py-1.5 rounded-lg transition-colors shadow-sm text-xs disabled:opacity-50 cursor-pointer"
-            >
-              <Archive className="w-3.5 h-3.5" />
-              {isResolvingConflict ? '處理中...' : '備份我的草稿並載入新版'}
-            </button>
-            <button
-              type="button"
-              onClick={handleCopyLocalText}
-              disabled={isResolvingConflict}
-              className="flex items-center gap-1 bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 font-semibold px-2.5 py-1.5 rounded-lg transition-colors text-xs disabled:opacity-50 cursor-pointer"
-            >
-              {copiedLocalText ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-              {copiedLocalText ? '已複製' : '複製我的文字'}
-            </button>
-            <button
-              type="button"
-              onClick={handleLoadExternalUpdate}
-              disabled={isResolvingConflict}
-              className="bg-amber-500 hover:bg-amber-600 text-white font-bold px-2.5 py-1.5 rounded-lg transition-colors shadow-sm text-xs disabled:opacity-50 cursor-pointer"
-            >
-              直接載入新版
-            </button>
-            <button
-              type="button"
-              onClick={handleForceOverwrite}
-              disabled={isResolvingConflict}
-              className="text-red-700 hover:bg-red-50 border border-red-200 bg-white font-semibold px-2.5 py-1.5 rounded-lg transition-colors text-xs disabled:opacity-50 cursor-pointer"
-            >
-              以我的覆蓋遠端
-            </button>
-          </div>
-        </div>
-      )}
-
       {/* 頂部工具列 */}
       <div className="w-full flex flex-col bg-white border-b border-gray-200 shadow-sm z-30 shrink-0">
         <div className="flex lg:flex-wrap items-center justify-between gap-2 px-3 py-2 sm:px-6 xl:flex-nowrap xl:py-3">
@@ -1064,18 +952,18 @@ export default function Editor({ novelId, chapterId, initialTitle, initialConten
                     if (previewVersion) return;
                     isDirtyRef.current = true;
                     localEditSeqRef.current += 1;
-                    setSaveStatus(conflictRef.current ? '⚠️ 版本衝突（本地編輯已暫存，暫停自動存檔）' : '編輯中...');
+                    setSaveStatus(hasPendingConflictRef.current ? '⚠️ 遠端有新版（按存檔進行衝突合併）' : '編輯中...');
                     if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
                     typingTimeoutRef.current = setTimeout(() => {
                       if (editor) {
                         localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify({
                           title: (document.getElementById('doc-title') as HTMLInputElement).value,
                           content: editor.getJSON(),
-                          baseUpdatedAt: baseUpdatedAtRef.current,
+                          baseUpdatedAt: baseSnapshotRef.current.updatedAt,
                           savedAt: Date.now(),
                         }));
-                        if (conflictRef.current) {
-                          setSaveStatus('⚠️ 版本衝突（本機已暫存，未自動覆蓋）');
+                        if (hasPendingConflictRef.current) {
+                          setSaveStatus('⚠️ 遠端有新版（本機已暫存，按存檔進行衝突合併）');
                         } else {
                           setSaveStatus(navigator.onLine ? '本機已暫存' : '⚠️ 離線中 (內容已暫存本機)');
                         }
@@ -1092,6 +980,18 @@ export default function Editor({ novelId, chapterId, initialTitle, initialConten
                     <span className={`text-xs transition-colors ${getStatusColor()}`}>
                       {saveStatus}
                     </span>
+                  )}
+
+                  {isEditable && !previewVersion && hasPendingRemoteUpdate && (
+                    <button
+                      type="button"
+                      onClick={() => void handleSave()}
+                      disabled={saveDisabled}
+                      className="inline-flex items-center gap-1 rounded-md bg-amber-100 hover:bg-amber-200 border border-amber-300 px-2 py-0.5 text-xs font-bold text-amber-900 transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <GitMerge className="size-3.5" />
+                      立即檢視衝突
+                    </button>
                   )}
                   
                   {/* 字數統計 */}
@@ -1418,6 +1318,28 @@ export default function Editor({ novelId, chapterId, initialTitle, initialConten
         <div className={cn(selectedSettingItem && 'hidden', isNotesOpen && 'max-lg:hidden')}>
           <AssistantChat projectId={novelId} />
         </div>
+      )}
+
+      {activeConflict && (
+        <ChapterConflictModal
+          key={activeConflict.modalKey}
+          isOpen={true}
+          baseSnapshot={activeConflict.base}
+          localSnapshot={activeConflict.local}
+          remoteSnapshot={activeConflict.remote}
+          isSubmitting={isMergingConflict}
+          isBackingUp={isBackingUpConflict}
+          backupSuccessMessage={conflictBackupMsg}
+          errorMessage={conflictModalError}
+          onClose={() => {
+            if (isMergingConflict || isBackingUpConflict) return;
+            setActiveConflict(null);
+            setConflictModalError(null);
+            setConflictBackupMsg(null);
+          }}
+          onBackupSnapshotOnly={handleBackupConflictSnapshotOnly}
+          onConfirmMerge={handleConfirmConflictMerge}
+        />
       )}
       
     </div>
