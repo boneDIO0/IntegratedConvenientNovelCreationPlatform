@@ -72,6 +72,11 @@ function getSubTypeLabel(subType: ChangeSubType | undefined): string {
   }
 }
 
+function hasActiveTextSelection(): boolean {
+  if (typeof window === 'undefined') return false
+  return Boolean(window.getSelection()?.toString())
+}
+
 function getResolutionLabel(choice: HunkResolution): string {
   switch (choice) {
     case 'local':
@@ -416,27 +421,87 @@ export function ChapterConflictModal({
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-3">
                     <div
-                      className={`rounded-lg border p-3 ${
+                      role="button"
+                      tabIndex={0}
+                      aria-pressed={titleResolution === 'local'}
+                      onClick={() => {
+                        if (hasActiveTextSelection()) return
+                        setTitleResolution('local')
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault()
+                          setTitleResolution('local')
+                        }
+                      }}
+                      className={`group rounded-lg border p-3 transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-400 ${
                         titleResolution === 'local'
-                          ? 'border-blue-500 bg-blue-50/60 ring-1 ring-blue-300'
-                          : 'border-slate-200 bg-slate-50/60'
+                          ? 'border-blue-500 bg-blue-50/70 ring-2 ring-blue-200 shadow-xs'
+                          : 'border-slate-200 bg-slate-50/60 hover:border-blue-300 hover:bg-blue-50/30'
                       }`}
                     >
-                      <div className="text-[11px] font-bold text-blue-700 mb-1">我的標題</div>
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <span className="text-[11px] font-bold text-blue-700">我的標題</span>
+                        <span
+                          className={`text-[11px] font-semibold inline-flex items-center gap-1 ${
+                            titleResolution === 'local'
+                              ? 'text-blue-700'
+                              : 'text-slate-400 group-hover:text-blue-600'
+                          }`}
+                        >
+                          {titleResolution === 'local' ? (
+                            <>
+                              <Check className="size-3" /> 已選取
+                            </>
+                          ) : (
+                            '點擊選取'
+                          )}
+                        </span>
+                      </div>
                       <div className="text-sm font-semibold text-slate-900 break-words">
                         {localSnapshot.title || '（無標題）'}
                       </div>
                     </div>
 
                     <div
-                      className={`rounded-lg border p-3 ${
+                      role="button"
+                      tabIndex={0}
+                      aria-pressed={titleResolution === 'remote'}
+                      onClick={() => {
+                        if (hasActiveTextSelection()) return
+                        setTitleResolution('remote')
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault()
+                          setTitleResolution('remote')
+                        }
+                      }}
+                      className={`group rounded-lg border p-3 transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-400 ${
                         titleResolution === 'remote'
-                          ? 'border-emerald-500 bg-emerald-50/60 ring-1 ring-emerald-300'
-                          : 'border-slate-200 bg-slate-50/60'
+                          ? 'border-emerald-500 bg-emerald-50/70 ring-2 ring-emerald-200 shadow-xs'
+                          : 'border-slate-200 bg-slate-50/60 hover:border-emerald-300 hover:bg-emerald-50/30'
                       }`}
                     >
-                      <div className="text-[11px] font-bold text-emerald-700 mb-1">
-                        遠端標題（{remoteSnapshot.authorName}）
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <span className="text-[11px] font-bold text-emerald-700">
+                          遠端標題（{remoteSnapshot.authorName}）
+                        </span>
+                        <span
+                          className={`text-[11px] font-semibold inline-flex items-center gap-1 ${
+                            titleResolution === 'remote'
+                              ? 'text-emerald-700'
+                              : 'text-slate-400 group-hover:text-emerald-600'
+                          }`}
+                        >
+                          {titleResolution === 'remote' ? (
+                            <>
+                              <Check className="size-3" /> 已選取
+                            </>
+                          ) : (
+                            '點擊選取'
+                          )}
+                        </span>
                       </div>
                       <div className="text-sm font-semibold text-slate-900 break-words">
                         {remoteSnapshot.title || '（無標題）'}
@@ -591,13 +656,87 @@ export function ChapterConflictModal({
                       <div className="p-4 space-y-3">
                         {hunk.subType === 'modified' && (
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                            <div className="rounded-lg border border-slate-200 bg-slate-50/80 p-3">
-                              <div className="text-[11px] font-bold text-slate-500 mb-1.5">修改前原文（你目前畫面）</div>
+                            <div
+                              role="button"
+                              tabIndex={0}
+                              aria-pressed={choice === 'local'}
+                              onClick={() => {
+                                if (hasActiveTextSelection()) return
+                                selectHunkResolution(hunk, 'local')
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault()
+                                  selectHunkResolution(hunk, 'local')
+                                }
+                              }}
+                              className={`group rounded-lg border p-3 transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-slate-400 ${
+                                choice === 'local'
+                                  ? 'border-slate-700 bg-slate-100/80 ring-2 ring-slate-300 shadow-xs'
+                                  : 'border-slate-200 bg-slate-50/80 hover:border-slate-400 hover:bg-slate-100/60'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2 mb-1.5">
+                                <span className="text-[11px] font-bold text-slate-600">
+                                  修改前原文（你目前畫面）
+                                </span>
+                                <span
+                                  className={`text-[11px] font-semibold inline-flex items-center gap-1 ${
+                                    choice === 'local'
+                                      ? 'text-slate-800'
+                                      : 'text-slate-400 group-hover:text-slate-700'
+                                  }`}
+                                >
+                                  {choice === 'local' ? (
+                                    <>
+                                      <Check className="size-3" /> 已選取
+                                    </>
+                                  ) : (
+                                    '點擊選取'
+                                  )}
+                                </span>
+                              </div>
                               {renderBlockList(hunk.baseBlocks, '（原無內容）', 'neutral')}
                             </div>
-                            <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 p-3">
-                              <div className="text-[11px] font-bold text-emerald-700 mb-1.5">
-                                {remoteSnapshot.authorName} 修改後
+                            <div
+                              role="button"
+                              tabIndex={0}
+                              aria-pressed={choice === 'remote'}
+                              onClick={() => {
+                                if (hasActiveTextSelection()) return
+                                selectHunkResolution(hunk, 'remote')
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault()
+                                  selectHunkResolution(hunk, 'remote')
+                                }
+                              }}
+                              className={`group rounded-lg border p-3 transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-400 ${
+                                choice === 'remote'
+                                  ? 'border-emerald-500 bg-emerald-50/80 ring-2 ring-emerald-200 shadow-xs'
+                                  : 'border-emerald-200/80 bg-emerald-50/40 hover:border-emerald-400 hover:bg-emerald-50/70'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2 mb-1.5">
+                                <span className="text-[11px] font-bold text-emerald-700">
+                                  {remoteSnapshot.authorName} 修改後
+                                </span>
+                                <span
+                                  className={`text-[11px] font-semibold inline-flex items-center gap-1 ${
+                                    choice === 'remote'
+                                      ? 'text-emerald-700'
+                                      : 'text-emerald-500/70 group-hover:text-emerald-700'
+                                  }`}
+                                >
+                                  {choice === 'remote' ? (
+                                    <>
+                                      <Check className="size-3" /> 已選取
+                                    </>
+                                  ) : (
+                                    '點擊選取'
+                                  )}
+                                </span>
                               </div>
                               {renderBlockList(hunk.remoteBlocks, '（空內容）', 'remote')}
                             </div>
@@ -706,12 +845,86 @@ export function ChapterConflictModal({
                       <div className="p-4 space-y-3">
                         {hunk.subType === 'modified' && (
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                            <div className="rounded-lg border border-slate-200 bg-slate-50/80 p-3">
-                              <div className="text-[11px] font-bold text-slate-500 mb-1.5">修改前原文（遠端維持原樣）</div>
+                            <div
+                              role="button"
+                              tabIndex={0}
+                              aria-pressed={choice === 'remote'}
+                              onClick={() => {
+                                if (hasActiveTextSelection()) return
+                                selectHunkResolution(hunk, 'remote')
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault()
+                                  selectHunkResolution(hunk, 'remote')
+                                }
+                              }}
+                              className={`group rounded-lg border p-3 transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-slate-400 ${
+                                choice === 'remote'
+                                  ? 'border-slate-700 bg-slate-100/80 ring-2 ring-slate-300 shadow-xs'
+                                  : 'border-slate-200 bg-slate-50/80 hover:border-slate-400 hover:bg-slate-100/60'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2 mb-1.5">
+                                <span className="text-[11px] font-bold text-slate-600">
+                                  修改前原文（遠端維持原樣）
+                                </span>
+                                <span
+                                  className={`text-[11px] font-semibold inline-flex items-center gap-1 ${
+                                    choice === 'remote'
+                                      ? 'text-slate-800'
+                                      : 'text-slate-400 group-hover:text-slate-700'
+                                  }`}
+                                >
+                                  {choice === 'remote' ? (
+                                    <>
+                                      <Check className="size-3" /> 已選取
+                                    </>
+                                  ) : (
+                                    '點擊選取'
+                                  )}
+                                </span>
+                              </div>
                               {renderBlockList(hunk.baseBlocks, '（原無內容）', 'neutral')}
                             </div>
-                            <div className="rounded-lg border border-blue-200 bg-blue-50/60 p-3">
-                              <div className="text-[11px] font-bold text-blue-700 mb-1.5">我修改後的內容</div>
+                            <div
+                              role="button"
+                              tabIndex={0}
+                              aria-pressed={choice === 'local'}
+                              onClick={() => {
+                                if (hasActiveTextSelection()) return
+                                selectHunkResolution(hunk, 'local')
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault()
+                                  selectHunkResolution(hunk, 'local')
+                                }
+                              }}
+                              className={`group rounded-lg border p-3 transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-400 ${
+                                choice === 'local'
+                                  ? 'border-blue-500 bg-blue-50/80 ring-2 ring-blue-200 shadow-xs'
+                                  : 'border-blue-200/80 bg-blue-50/40 hover:border-blue-400 hover:bg-blue-50/70'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2 mb-1.5">
+                                <span className="text-[11px] font-bold text-blue-700">我修改後的內容</span>
+                                <span
+                                  className={`text-[11px] font-semibold inline-flex items-center gap-1 ${
+                                    choice === 'local'
+                                      ? 'text-blue-700'
+                                      : 'text-blue-500/70 group-hover:text-blue-700'
+                                  }`}
+                                >
+                                  {choice === 'local' ? (
+                                    <>
+                                      <Check className="size-3" /> 已選取
+                                    </>
+                                  ) : (
+                                    '點擊選取'
+                                  )}
+                                </span>
+                              </div>
                               {renderBlockList(hunk.localBlocks, '（空內容）', 'local')}
                             </div>
                           </div>
@@ -864,37 +1077,113 @@ export function ChapterConflictModal({
 
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                         <div
-                          className={`rounded-xl border p-3.5 transition-all ${
+                          role="button"
+                          tabIndex={0}
+                          aria-pressed={
+                            choice === 'local' ||
+                            choice === 'both_local_first' ||
+                            choice === 'both_remote_first'
+                          }
+                          onClick={() => {
+                            if (hasActiveTextSelection()) return
+                            selectHunkResolution(hunk, 'local')
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault()
+                              selectHunkResolution(hunk, 'local')
+                            }
+                          }}
+                          className={`group rounded-xl border p-3.5 transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-400 ${
                             choice === 'local' || choice === 'both_local_first' || choice === 'both_remote_first'
-                              ? 'border-blue-500 bg-blue-50/70 ring-1 ring-blue-300'
-                              : 'border-blue-200/80 bg-blue-50/30'
+                              ? 'border-blue-500 bg-blue-50/80 ring-2 ring-blue-200 shadow-xs'
+                              : 'border-blue-200/80 bg-blue-50/30 hover:border-blue-400 hover:bg-blue-50/60'
                           }`}
                         >
-                          <div className="flex items-center justify-between mb-2">
+                          <div className="flex items-center justify-between gap-2 mb-2">
                             <span className="text-xs font-bold text-blue-800">
                               我的版本（本地編輯）
                             </span>
-                            <span className="text-[11px] text-blue-600 font-medium">
-                              {hunk.localBlocks.length} 段
-                            </span>
+                            <div className="flex items-center gap-2">
+                              <span className="text-[11px] text-blue-600/80 font-medium">
+                                {hunk.localBlocks.length} 段
+                              </span>
+                              <span
+                                className={`text-[11px] font-semibold inline-flex items-center gap-0.5 ${
+                                  choice === 'local' ||
+                                  choice === 'both_local_first' ||
+                                  choice === 'both_remote_first'
+                                    ? 'text-blue-700'
+                                    : 'text-blue-500/70 group-hover:text-blue-700'
+                                }`}
+                              >
+                                {choice === 'local' ||
+                                choice === 'both_local_first' ||
+                                choice === 'both_remote_first' ? (
+                                  <>
+                                    <Check className="size-3" /> 已選取
+                                  </>
+                                ) : (
+                                  '點擊選取'
+                                )}
+                              </span>
+                            </div>
                           </div>
                           {renderBlockList(hunk.localBlocks, '（你在這裡刪除了原本的段落）', 'local')}
                         </div>
 
                         <div
-                          className={`rounded-xl border p-3.5 transition-all ${
+                          role="button"
+                          tabIndex={0}
+                          aria-pressed={
+                            choice === 'remote' ||
+                            choice === 'both_local_first' ||
+                            choice === 'both_remote_first'
+                          }
+                          onClick={() => {
+                            if (hasActiveTextSelection()) return
+                            selectHunkResolution(hunk, 'remote')
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault()
+                              selectHunkResolution(hunk, 'remote')
+                            }
+                          }}
+                          className={`group rounded-xl border p-3.5 transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-400 ${
                             choice === 'remote' || choice === 'both_local_first' || choice === 'both_remote_first'
-                              ? 'border-emerald-500 bg-emerald-50/70 ring-1 ring-emerald-300'
-                              : 'border-emerald-200/80 bg-emerald-50/30'
+                              ? 'border-emerald-500 bg-emerald-50/80 ring-2 ring-emerald-200 shadow-xs'
+                              : 'border-emerald-200/80 bg-emerald-50/30 hover:border-emerald-400 hover:bg-emerald-50/60'
                           }`}
                         >
-                          <div className="flex items-center justify-between mb-2">
+                          <div className="flex items-center justify-between gap-2 mb-2">
                             <span className="text-xs font-bold text-emerald-800">
                               遠端最新版本（{remoteSnapshot.authorName}）
                             </span>
-                            <span className="text-[11px] text-emerald-600 font-medium">
-                              {hunk.remoteBlocks.length} 段
-                            </span>
+                            <div className="flex items-center gap-2">
+                              <span className="text-[11px] text-emerald-600/80 font-medium">
+                                {hunk.remoteBlocks.length} 段
+                              </span>
+                              <span
+                                className={`text-[11px] font-semibold inline-flex items-center gap-0.5 ${
+                                  choice === 'remote' ||
+                                  choice === 'both_local_first' ||
+                                  choice === 'both_remote_first'
+                                    ? 'text-emerald-700'
+                                    : 'text-emerald-500/70 group-hover:text-emerald-700'
+                                }`}
+                              >
+                                {choice === 'remote' ||
+                                choice === 'both_local_first' ||
+                                choice === 'both_remote_first' ? (
+                                  <>
+                                    <Check className="size-3" /> 已選取
+                                  </>
+                                ) : (
+                                  '點擊選取'
+                                )}
+                              </span>
+                            </div>
                           </div>
                           {renderBlockList(hunk.remoteBlocks, '（對方在這裡刪除了原本的段落）', 'remote')}
                         </div>
