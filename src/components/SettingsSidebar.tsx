@@ -122,7 +122,7 @@ export default function SettingsSidebar({
                     type="text"
                     value={editName}
                     onChange={(e) => setEditName(e.target.value)}
-                    className="flex-1 px-1 py-0.5 text-sm font-bold text-slate-700 border-b-2 border-emerald-500 focus:outline-none bg-emerald-50"
+                    className="min-w-0 flex-1 px-1 py-0.5 text-base font-bold sm:text-sm text-slate-700 border-b-2 border-emerald-500 focus:outline-none bg-emerald-50"
                     autoFocus
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') handleSaveRename(group.category);
@@ -151,7 +151,7 @@ export default function SettingsSidebar({
                   </h3>
                   
                   {isEditable && (
-                    <div className="flex opacity-0 group-hover/category:opacity-100 transition-opacity">
+                    <div className="flex shrink-0 transition-opacity pointer-fine:opacity-0 pointer-fine:group-hover/category:opacity-100 focus-within:opacity-100">
                       <button 
                         onClick={() => {
                           setEditingCategory(group.category);
@@ -202,7 +202,7 @@ export default function SettingsSidebar({
                         name: item.name || "未命名項目"
                       });
                     }}
-                    className={`flex-1 text-left px-3 py-2 rounded-md text-sm transition-colors truncate mr-1 ${
+                    className={`min-w-0 flex-1 text-left px-3 py-2 rounded-md text-sm transition-colors truncate mr-1 ${
                       selectedId === item.id 
                         ? 'bg-slate-900 text-white font-medium shadow-sm' 
                         : 'text-slate-600 hover:bg-slate-100'
@@ -213,7 +213,7 @@ export default function SettingsSidebar({
                   {isEditable && (
                     <button 
                       onClick={() => onDelete(item.id)}
-                      className="opacity-0 group-hover/item:opacity-100 text-slate-300 hover:text-red-500 p-1 transition-opacity"
+                      className="shrink-0 pointer-fine:opacity-0 pointer-fine:group-hover/item:opacity-100 focus-visible:opacity-100 text-slate-500 hover:text-red-500 p-2 transition-opacity"
                       title="刪除項目"
                     >
                       <Trash2 size={14} />

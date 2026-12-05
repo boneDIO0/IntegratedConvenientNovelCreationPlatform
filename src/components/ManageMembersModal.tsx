@@ -218,8 +218,8 @@ export default function ManageMembersModal({ projectId, isOpen, onClose, current
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-sm p-4 animate-in fade-in duration-200">
-      <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
+    <div className="fixed inset-0 z-70 flex items-center justify-center bg-slate-900/40 backdrop-blur-sm p-4 animate-in fade-in duration-200">
+      <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl overflow-hidden flex flex-col max-h-[calc(100dvh-2rem)]">
         
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-100 px-6 py-1 bg-slate-50">
@@ -255,7 +255,7 @@ export default function ManageMembersModal({ projectId, isOpen, onClose, current
         </div>
 
         {/* Content */}
-        <div className="p-6 overflow-y-auto">
+        <div className="min-h-0 p-3 sm:p-6 overflow-y-auto overscroll-contain">
           {activeTab === 'invite' && normalizedUserRole === 'OWNER' ? (
             <div className="space-y-5">
               <div>

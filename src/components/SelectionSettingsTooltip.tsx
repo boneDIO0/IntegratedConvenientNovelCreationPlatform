@@ -16,7 +16,7 @@ export function SelectionSettingsTooltip({
   onOpenDetail,
 }: SelectionSettingsTooltipProps) {
   const [matchedItems, setMatchedItems] = useState<SettingItem[]>([]);
-  const [position, setPosition] = useState<{ x: number; y: number } | null>(null);
+  const [position, setPosition] = useState<{ x: number; y: number; above: boolean } | null>(null);
   const [selectedText, setSelectedText] = useState('');
   const tooltipRef = useRef<HTMLDivElement>(null);
   const isInteractingRef = useRef(false);
@@ -105,7 +105,7 @@ export function SelectionSettingsTooltip({
           // 避免在非視覺區域或隱藏範圍時計算錯誤
           if (rect.width === 0 && rect.height === 0) return;
 
-          const tooltipWidth = 280;
+          const tooltipWidth = Math.min(280, window.innerWidth - 32);
           let x = rect.left + rect.width / 2;
           let y = rect.top - 12;
 
@@ -114,13 +114,14 @@ export function SelectionSettingsTooltip({
           if (x + tooltipWidth / 2 > window.innerWidth - 16) x = window.innerWidth - tooltipWidth / 2 - 16;
 
           // 上方防溢出
-          if (y < 120) {
+          const above = y >= 180;
+          if (!above) {
             y = rect.bottom + 12;
           }
 
           setSelectedText(text);
           setMatchedItems(results.slice(0, 3));
-          setPosition({ x, y });
+          setPosition({ x, y, above });
         } catch (e) {
           setPosition(null);
         }
@@ -187,10 +188,10 @@ export function SelectionSettingsTooltip({
         position: 'fixed',
         left: `${position.x}px`,
         top: `${position.y}px`,
-        transform: position.y < 120 ? 'translate(-50%, 0)' : 'translate(-50%, -100%)',
+        transform: position.above ? 'translate(-50%, -100%)' : 'translate(-50%, 0)',
         zIndex: 99999,
       }}
-      className="animate-in fade-in zoom-in-95 duration-150 flex flex-col gap-1.5 p-2 bg-slate-900/95 backdrop-blur-md text-white rounded-xl shadow-2xl border border-slate-700/60 min-w-[260px] max-w-[320px] pointer-events-auto select-none"
+      className="animate-in fade-in zoom-in-95 duration-150 flex flex-col gap-1.5 p-2 bg-slate-900/95 backdrop-blur-md text-white rounded-xl shadow-2xl border border-slate-700/60 w-[min(280px,calc(100vw-2rem))] pointer-events-auto select-none"
     >
       <div className="flex items-center justify-between pb-1 border-b border-slate-800 text-[11px] text-slate-400">
         <span>✨ 找到相關設定 ({matchedItems.length})</span>

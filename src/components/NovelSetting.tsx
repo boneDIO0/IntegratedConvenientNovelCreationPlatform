@@ -100,7 +100,7 @@ export default function NovelSetting({
     >
       <div className="min-h-full flex items-center justify-center">
         <div
-          className="bg-white p-8 rounded-2xl w-[400px] max-w-full max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain shadow-2xl"
+          className="bg-white p-4 sm:p-8 rounded-2xl w-[400px] max-w-full max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain shadow-2xl"
           onClick={e => e.stopPropagation()}
         >
           <h2 className="text-2xl font-bold mb-6 text-gray-800">

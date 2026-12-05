@@ -561,14 +561,14 @@ export function SettingsPopover({ projectId: propProjectId, chapterId: propChapt
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 rounded-lg text-xs font-semibold shadow-sm transition-all cursor-pointer active:scale-95"
+          className="flex min-h-10 items-center gap-1 px-2 sm:px-3 py-1.5 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 rounded-lg text-xs font-semibold shadow-sm transition-all cursor-pointer active:scale-95"
         >
           <span>◀</span>
           <span>打開設定集</span>
         </button>
       </PopoverTrigger>
 
-      <PopoverContent align="end" className="flex flex-col max-h-[520px] h-[520px] overflow-hidden p-0 shadow-2xl rounded-2xl border-slate-200 w-[380px]">
+      <PopoverContent align="start" collisionPadding={8} className="flex h-[520px] max-h-[var(--radix-popover-content-available-height)] w-[min(380px,calc(100vw-1rem))] flex-col overflow-hidden p-0 shadow-2xl rounded-2xl border-slate-200">
         {detailItem ? (
           <div className="flex flex-col h-full animate-in slide-in-from-right duration-200">
             <div className="p-3 border-b border-slate-100 flex items-center justify-between bg-slate-50/80">

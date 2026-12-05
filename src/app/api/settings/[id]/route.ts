@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import { after, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { generateEmbedding, buildEmbeddingText } from '@/lib/embedding'; 
 import { verifyProjectAccess } from '@/lib/auth-utils';
@@ -51,7 +51,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
     // 1. 先撈出目前資料庫的舊資料做歷史備份
     const oldEntity = await prisma.settingEntity.findUnique({
       where: { id },
-      select: { projectId: true, content: true, title: true }
+      select: { projectId: true, content: true, title: true, updatedAt: true, deletedAt: true }
     });
 
     if (!oldEntity) {
@@ -63,6 +63,10 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
       PROJECT_ROLES.EDITOR
     ]);
     if (!auth.isAuthorized || !auth.userId) return NextResponse.json({ error: auth.error }, { status: auth.status });
+
+    if (oldEntity.deletedAt) {
+      return NextResponse.json({ error: '該設定項目已被刪除' }, { status: 410 });
+    }
 
     const currentUserId = auth.userId;
     const currentUser = await prisma.user.findUnique({
@@ -177,82 +181,74 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
       versions: currentVersions
     };
 
-    // 4. 正式更新回資料庫
-    let updatedEntity = await prisma.settingEntity.update({
-      where: { id },
+    const previousUpdatedAt = oldEntity.updatedAt;
+    const updatedAt = new Date(Math.max(Date.now(), (previousUpdatedAt?.getTime() ?? 0) + 1));
+    // PostgreSQL 新增項目的時間可能有微秒，Prisma 讀回的 Date 則只有毫秒。
+    const previousRevision = previousUpdatedAt
+      ? { gte: previousUpdatedAt, lt: new Date(previousUpdatedAt.getTime() + 1) }
+      : null;
+    const [updatedEntity] = await prisma.settingEntity.updateManyAndReturn({
+      where: { id, updatedAt: previousRevision, deletedAt: null },
       data: {
         title: targetName,
         content: contentToSave,
-        updatedAt: new Date(),
+        updatedAt,
+      },
+    });
+
+    if (!updatedEntity) {
+      return NextResponse.json(
+        { error: '此設定已被更新或刪除。請先保留此次編輯，再重新載入最新資料。' },
+        { status: 409 },
+      );
+    }
+
+    after(async () => {
+      try {
+        const embeddingText = buildEmbeddingText(targetName, finalContent);
+        const needsEmbedding = embeddingText.length > 5;
+        const vector = needsEmbedding ? await generateEmbedding(embeddingText) : [];
+        if (needsEmbedding && vector.length !== 1024) return;
+
+        const embedding = needsEmbedding ? JSON.stringify(vector) : null;
+        await prisma.$executeRaw`
+          UPDATE "setting_entities"
+          SET "embedding" = ${embedding}::vector
+          WHERE "id" = ${id}::uuid AND "updated_at" = ${updatedAt} AND "deleted_at" IS NULL
+        `;
+      } catch {
+        console.warn("設定已儲存，但向量索引更新失敗");
       }
     });
 
-    // 🌟 5. AI 向量化防護
-    let vectorUpdated = false;
-    try {
-      const embeddingText = buildEmbeddingText(targetName, finalContent);
-      
-      if (embeddingText && embeddingText.length > 5) {
-        console.log(`🚀 [AI 向量中心] 正確認估內容中，長度: ${embeddingText.length}，開始生成 1024 維度向量...`);
-        
-        const vector = await generateEmbedding(embeddingText);
-        
-        if (vector && vector.length === 1024) {
-          const vectorJsonString = JSON.stringify(vector);
-          
-          await prisma.$executeRaw`
-            UPDATE "setting_entities" 
-            SET "embedding" = ${vectorJsonString}::vector
-            WHERE "id" = ${id}::uuid
-          `;
-          vectorUpdated = true;
-          console.log(`🎯 [AI 向量中心] 要素 ID ${id} 向量權重更新成功！`);
-        }
-      } else {
-        await prisma.$executeRaw`
-          UPDATE "setting_entities" 
-          SET "embedding" = NULL
-          WHERE "id" = ${id}::uuid
-        `;
-        console.log(`🫙 [AI 向量中心] 內文過短或已清空，向量欄位已安全重置為 NULL。`);
-      }
-
-      if (vectorUpdated) {
-        const freshEntity = await prisma.settingEntity.findUnique({ where: { id } });
-        if (freshEntity) updatedEntity = freshEntity;
-      }
-
-    } catch (e) {
-      console.warn("⚠️ AI 向量化管線執行跳過或發生非致命異常，已進行防死隔離:", e);
-    }
-
-    // 6. 發送協作通知
     if (shouldSaveVersion && versionName) {
-      const [project, members] = await Promise.all([
-        prisma.project.findUnique({ where: { id: oldEntity.projectId }, select: { title: true, ownerId: true } }),
-        prisma.projectMember.findMany({ where: { projectId: oldEntity.projectId }, select: { userId: true } })
-      ]);
+      after(async () => {
+        try {
+          const [project, members] = await Promise.all([
+            prisma.project.findUnique({ where: { id: oldEntity.projectId }, select: { title: true, ownerId: true } }),
+            prisma.projectMember.findMany({ where: { projectId: oldEntity.projectId }, select: { userId: true } }),
+          ]);
 
-      const projectName = project?.title || '未知專案';
-      const settingName = targetName;
+          const recipientIds = new Set(members.map(member => member.userId));
+          if (project?.ownerId) recipientIds.add(project.ownerId);
+          recipientIds.delete(currentUserId);
+          if (recipientIds.size === 0) return;
 
-      const recipientIds = new Set(members.map(m => m.userId));
-      if (project?.ownerId) recipientIds.add(project.ownerId);
-      recipientIds.delete(currentUserId);
-
-      if (recipientIds.size > 0) {
-        const notifications = Array.from(recipientIds).map(userId => ({
-          recipientId: userId,
-          actorId: currentUserId,
-          type: 'SYSTEM' as const,
-          projectId: oldEntity.projectId,
-          targetId: id,
-          message: `${authorName} 為《${projectName}》的設定「${settingName}」建立了新存檔：「${versionName}」`,
-          link: `/novel_list/${oldEntity.projectId}/settings`
-        }));
-
-        await prisma.notification.createMany({ data: notifications });
-      }
+          await prisma.notification.createMany({
+            data: Array.from(recipientIds, recipientId => ({
+              recipientId,
+              actorId: currentUserId,
+              type: 'SYSTEM' as const,
+              projectId: oldEntity.projectId,
+              targetId: id,
+              message: `${authorName} 為《${project?.title || '未知專案'}》的設定「${targetName}」建立了新存檔：「${versionName}」`,
+              link: `/novel_list/${oldEntity.projectId}/settings`,
+            })),
+          });
+        } catch {
+          console.warn("設定已儲存，但協作通知傳送失敗");
+        }
+      });
     }
 
     return NextResponse.json(updatedEntity, { status: 200 });

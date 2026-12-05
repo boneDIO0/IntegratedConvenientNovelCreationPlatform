@@ -45,7 +45,7 @@ export default function NovelCard({ project, onClick, onContextMenu, showPublish
     <div 
       onClick={onClick}
       onContextMenu={onContextMenu}
-      className="bg-white rounded-xl border border-gray-200 shadow-sm hover:shadow-lg hover:border-blue-400 transition-all cursor-pointer group flex flex-col overflow-hidden"
+      className="bg-white rounded-xl border border-gray-200 shadow-sm hover:shadow-lg hover:border-blue-400 transition-all cursor-pointer group flex w-full min-w-0 flex-col overflow-hidden"
     >
       <div className="w-full aspect-[3/4] relative bg-gray-100 border-b border-gray-100 overflow-hidden flex items-center justify-center">
         {project.coverUrl ? (
@@ -62,9 +62,9 @@ export default function NovelCard({ project, onClick, onContextMenu, showPublish
         )}
       </div>
       
-      <div className="p-4 flex flex-col flex-1 bg-white">
+      <div className="p-2.5 sm:p-4 flex flex-col flex-1 bg-white">
         <h2 
-          className="text-lg font-bold text-gray-800 group-hover:text-blue-600 transition-colors line-clamp-1"
+          className="text-base sm:text-lg font-bold text-gray-800 group-hover:text-blue-600 transition-colors line-clamp-1"
           title={project.title}
         >
           {project.title}
@@ -106,7 +106,7 @@ export default function NovelCard({ project, onClick, onContextMenu, showPublish
           </div>
         )}
 
-        <div className="mt-auto pt-3 flex justify-between items-center">
+        <div className="mt-auto pt-3 flex flex-wrap justify-between items-center gap-1.5">
           {/* 🌟 核心修改：如果是探索大廳 (showPublishDate=true)，就顯示發布於 (相容舊資料無發布時間的狀況) */}
           <span className="text-xs text-gray-400">
             {showPublishDate 
@@ -117,7 +117,7 @@ export default function NovelCard({ project, onClick, onContextMenu, showPublish
             }
           </span>
           
-          <span className={`text-[10px] px-2 py-0.5 rounded border font-medium tracking-wide ${statusDisplay.className}`}>
+          <span className={`shrink-0 text-[10px] px-2 py-0.5 rounded border font-medium tracking-wide ${statusDisplay.className}`}>
             {statusDisplay.text}
           </span>
         </div>

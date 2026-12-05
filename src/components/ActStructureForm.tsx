@@ -233,7 +233,7 @@ export default function ActStructureForm({ item, onSave, onRefresh, onDirty, isE
                       </div>
                     
                       {isEditable && (
-                        <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                        <div className="flex items-center gap-1 opacity-100 transition-opacity">
                           <button 
                             onClick={() => handleMoveScene(actKey, index, 'up')} 
                             disabled={index === 0} 
@@ -269,7 +269,7 @@ export default function ActStructureForm({ item, onSave, onRefresh, onDirty, isE
                   </div>
 
                   {isEditable && (
-                    <div className="w-full h-3 flex items-center justify-center -my-1.5 z-20 opacity-0 hover:opacity-100 transition-opacity">
+                    <div className="w-full min-h-8 flex items-center justify-center z-20 opacity-100 transition-opacity">
                       <button
                         onClick={() => handleInsertScene(actKey, index)}
                         className="bg-amber-100 text-amber-600 border border-amber-300 rounded-full p-1 hover:bg-amber-500 hover:text-white hover:border-amber-500 transition-all shadow-sm"

@@ -1,23 +1,5 @@
 ﻿// src/lib/embedding.ts
 
-let pipeInstance: boolean = false; 
-
-async function getPipeline() {
-  if (!pipeInstance) {
-    try {
-      if (!process.env.HF_TOKEN) {
-        throw new Error("Vercel 後台忘記設定 HF_TOKEN 環境變數了！");
-      }
-      pipeInstance = true;
-      console.log("ℹ️ [Embedding System] 成功切換並初始化 Hugging Face 線上 API 管道。");
-    } catch (error) {
-      console.error("❌ [Embedding System] 初始化線上模型管道失敗。", error);
-      throw error;
-    }
-  }
-  return pipeInstance;
-}
-
 function extractSemanticText(obj: any): string {
   if (!obj) return '';
   const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -58,31 +40,31 @@ export async function generateEmbedding(text: string): Promise<number[]> {
     return [];
   }
 
-  await getPipeline();
-  const modelId = "gemini-embedding-001";
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    console.warn("尚未設定 GEMINI_API_KEY，略過向量化");
+    return [];
+  }
 
-  // 🟢 修正二：改為 Hugging Face Feature Extraction 專用的標準 Serverless 格式
-  const hfEndpoints = [
-    `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:embedContent?key=${process.env.GEMINI_API_KEY}`,
-    `https://generativelanguage.googleapis.com/v1/models/${modelId}:embedContent?key=${process.env.GEMINI_API_KEY}`,
-    `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:embedContent?key=${process.env.GEMINI_API_KEY}` // 備用第三軌
+  const modelId = "gemini-embedding-001";
+  const endpoints = [
+    `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:embedContent`,
+    `https://generativelanguage.googleapis.com/v1/models/${modelId}:embedContent`,
+    `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:embedContent` // 備用第三軌
   ];
 
-  let lastError: any = null;
-
-  for (let i = 0; i < hfEndpoints.length; i++) {
-    const apiUrl = hfEndpoints[i];
+  for (let i = 0; i < endpoints.length; i++) {
+    const apiUrl = endpoints[i];
     
-    // 🎯 核心防禦：為每一次 fetch 裝載 1.5 秒的定時炸彈，逾期直接 Abort
+    // 每次請求最多等待三秒。
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 3000); 
 
     try {
-      console.log(`📡 [Embedding System] 嘗試連線 HF 節點 [${i + 1}/${hfEndpoints.length}]: ${apiUrl}`);
-
       const response = await fetch(apiUrl, {
         headers: {
-          "Content-Type": "application/json", // 👈 只要這行就好！不要塞 HF_TOKEN 了
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey,
         },
         method: "POST",
         body: JSON.stringify({ 
@@ -93,12 +75,8 @@ export async function generateEmbedding(text: string): Promise<number[]> {
         signal: controller.signal
       });
 
-      // 順利回應，清除計時器
-      clearTimeout(timeoutId);
-
       if (!response.ok) {
-        const errorText = await response.text();
-        throw new Error(`HF API 回傳錯誤碼 ${response.status}: ${errorText}`);
+        throw new Error(`Gemini API HTTP ${response.status}`);
       }
 
       const result = await response.json();
@@ -113,7 +91,7 @@ export async function generateEmbedding(text: string): Promise<number[]> {
 
       // 3. 最後驗證拿到的到底是不是純數字陣列
       if (!Array.isArray(embeddingArray)) {
-        throw new Error(`API 返回資料無法解析為數值陣列: ${JSON.stringify(result)}`);
+        throw new Error("Gemini API 沒有回傳向量");
       }
       let googleVector = embeddingArray as number[];
       if (googleVector.length > 768 && googleVector.length % 768 === 0) {
@@ -147,22 +125,12 @@ export async function generateEmbedding(text: string): Promise<number[]> {
       console.log(`🎯 [Embedding System] 向量化成功！使用節點 [${i + 1}]，維度：${finalVector.length}`);
       return finalVector;
 
-    } catch (error: any) {
-      clearTimeout(timeoutId); // 發生錯誤也清除計時器
-      
-      // 判定是否為逾時中斷
-      const isTimeout = error.name === 'AbortError';
-      const errorMessage = isTimeout ? "連線超時：" : (error.message || error);
-      
-      lastError = new Error(errorMessage);
-      console.warn(`⚠️ [Embedding System] 節點 [${i + 1}] 失敗: ${errorMessage}`);
-      
-      if (i === hfEndpoints.length - 1) break;
+    } catch {
+      console.warn(`Gemini 向量化請求失敗（第 ${i + 1} 次）`);
+    } finally {
+      clearTimeout(timeoutId);
     }
   }
 
-  // 🎯 安全列印：只列印安全字串，防止 Vercel 序列化崩潰
-  const safeErrorMessage = lastError?.message || "未知網路阻斷";
-  console.error(`❌ [Embedding System] 所有 Hugging Face 管道皆解析失敗: ${safeErrorMessage}`);
   return [];
 }

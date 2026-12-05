@@ -101,8 +101,8 @@ export default function ExplorePage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#f8f9fa] text-gray-800 font-sans p-10 relative">
-      <div className="max-w-6xl mx-auto mb-10">
+    <div className="min-h-screen bg-[#f8f9fa] text-gray-800 font-sans px-3 py-5 sm:p-10 relative">
+      <div className="max-w-6xl mx-auto mb-5 sm:mb-10">
         <h1 className="text-3xl font-bold text-gray-900">探索大廳</h1>
         <p className="text-gray-500 mt-2">發現平台上的精采好書，尋找下一個閱讀靈感。</p>
       </div>
@@ -134,7 +134,7 @@ export default function ExplorePage() {
                   type="button"
                   aria-pressed={isSelected}
                   onClick={() => toggleTag(tag)}
-                  className={`rounded-full border px-3 py-1.5 text-sm transition-colors ${
+                  className={`rounded-full border px-3 py-2 text-sm transition-colors ${
                     isSelected
                       ? 'border-blue-600 bg-blue-600 text-white'
                       : 'border-blue-100 bg-white text-blue-700 hover:border-blue-300 hover:bg-blue-50'
@@ -148,7 +148,7 @@ export default function ExplorePage() {
         </section>
       )}
 
-      <div className="max-w-6xl mx-auto grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-6 lg:gap-[18px]">
+      <div className="max-w-6xl mx-auto grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-6 lg:gap-[18px]">
         {projects.length === 0 ? (
           <div className="col-span-full py-20 text-center text-gray-400 border-2 border-dashed border-gray-300 rounded-xl">
             {selectedTags.length > 0

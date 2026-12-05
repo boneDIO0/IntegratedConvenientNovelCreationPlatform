@@ -16,8 +16,10 @@ import { useEditorUI } from "@/contexts/EditorUIContext";
 import { useRouter } from "next/navigation";
 import LocationForm from './LocationForm'; 
 import { useSession } from "next-auth/react";
-import { BellRing, Download } from "lucide-react";
+import { BellRing, Download, List, X } from "lucide-react";
 import ImportSettingsModal from "./ImportSettingsModal";
+import { cn } from "@/lib/utils";
+import { Input } from "@/components/ui/input";
 
 interface SettingsPanelProps {
   projectId: string;
@@ -32,6 +34,14 @@ export function SettingsPanel({ projectId, chapterId }: SettingsPanelProps) {
   const [selectedItem, setSelectedItem] = useState<SettingItem | null>(null);
   const [calendarConfig, setCalendarConfig] = useState<CalendarConfig | undefined>(undefined);
   const [saveTick, setSaveTick] = useState(0);
+  const [versionDraft, setVersionDraft] = useState({ itemId: '', name: '' });
+  const [saveFeedback, setSaveFeedback] = useState<{
+    itemId: string;
+    status: 'saving' | 'saved' | 'error';
+    message: string;
+  } | null>(null);
+  const settingWriteRef = useRef(false);
+  const isSavingSetting = saveFeedback?.status === 'saving';
 
   const [viewMode, setViewMode] = useState<'form' | 'graph' | 'timeline' | 'chapter_manager'>(
     chapterId ? 'chapter_manager' : 'form'
@@ -48,7 +58,16 @@ export function SettingsPanel({ projectId, chapterId }: SettingsPanelProps) {
   const [externalUpdate, setExternalUpdate] = useState<{ authorName: string, latestData: any } | null>(null);
 
   const [isLocalHistoryOpen, setIsLocalHistoryOpen] = useState(false);
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+
+  useEffect(() => {
+    if (saveFeedback?.status !== 'saved') return;
+    const timer = window.setTimeout(() => {
+      setSaveFeedback(current => current === saveFeedback ? null : current);
+    }, 3000);
+    return () => window.clearTimeout(timer);
+  }, [saveFeedback]);
 
   // 🌟 核心工具函式：精準判定當前項目的真實表單型別 (formType)
   const resolveFormType = (item: SettingItem | null | undefined): string => {
@@ -287,6 +306,7 @@ export function SettingsPanel({ projectId, chapterId }: SettingsPanelProps) {
   }, [projectId, chapterId]); 
 
   const confirmLeave = () => {
+    if (settingWriteRef.current) return false;
     if (hasChanges) {
       const isUserSure = window.confirm("⚠️ 您有未儲存的變更！如果離開，目前修改的內容將會消失。確定要離開嗎？");
       if (isUserSure) {
@@ -321,12 +341,9 @@ export function SettingsPanel({ projectId, chapterId }: SettingsPanelProps) {
 
   // 🎯 核心修復：存檔前徹底剝離 versions 防止自我嵌套，並同步快取與背景靜默 fetch
   const handleUpdateItem = async (updatedItem: SettingItem) => {
-    const userInput = window.prompt(
-      "請為這次的設定存檔命名 (選填)：\n例如：新增魔法設定、更新外觀描述", 
-      ""
-    );
-    if (userInput === null) return;
-    const versionName = userInput.trim() !== "" ? userInput.trim() : null;
+    if (!isEditable || settingWriteRef.current) return;
+    const itemId = updatedItem.id;
+    const versionName = (versionDraft.itemId === itemId ? versionDraft.name.trim() : '') || null;
 
     const currentResolvedType = resolveFormType(updatedItem);
 
@@ -353,10 +370,8 @@ export function SettingsPanel({ projectId, chapterId }: SettingsPanelProps) {
       }
     };
 
-    // 🌟 2. 進入存檔狀態，阻斷子元件誤觸 onDirty
-    isSavingOrResettingRef.current = true;
-    setSelectedItem(consolidatedItem);
-    setHasChanges(false);
+    settingWriteRef.current = true;
+    setSaveFeedback({ itemId, status: 'saving', message: '儲存中…' });
 
     try {
       const res = await fetch(`/api/settings/${consolidatedItem.id}`, {
@@ -371,8 +386,7 @@ export function SettingsPanel({ projectId, chapterId }: SettingsPanelProps) {
 
       if (!res.ok) {
         const errorData = await res.json().catch(() => ({}));
-        console.error("🔴 後端詳細錯誤回應:", errorData);
-        throw new Error(errorData.error || errorData.message || `後端儲存失敗 (狀態碼: ${res.status})`);
+        throw new Error(errorData.error || errorData.message || `請求失敗（${res.status}）`);
       }
 
       const latestEntityFromDB = await res.json();
@@ -385,12 +399,13 @@ export function SettingsPanel({ projectId, chapterId }: SettingsPanelProps) {
         formType: consolidatedItem.formType || dbContent.formType || latestEntityFromDB.formType || currentResolvedType,
         name: latestEntityFromDB.title || latestEntityFromDB.name || consolidatedItem.name,
         content: latestEntityFromDB.content,
-        updatedAt: new Date().toISOString()
       };
 
-      // 1. 立即設定最新的真理源並更新 tick
       setSelectedItem(alignedUpdatedItem);
       setSaveTick(prev => prev + 1);
+      setHasChanges(false);
+      setVersionDraft(draft => draft.itemId === itemId ? { itemId: '', name: '' } : draft);
+      setSaveFeedback({ itemId, status: 'saved', message: '已儲存設定' });
 
       // 2. 本地立即更新側邊欄與全域快取
       setSettingsData(prevData =>
@@ -407,18 +422,15 @@ export function SettingsPanel({ projectId, chapterId }: SettingsPanelProps) {
         }))
       );
 
-      // 🌟 3. 背景靜默重拉最新資料，確保快取絕對同步
-      fetchSettings();
-
-      setTimeout(() => {
-        setHasChanges(false);
-        isSavingOrResettingRef.current = false;
-      }, 200);
-
-    } catch (error: any) {
-      isSavingOrResettingRef.current = false;
-      console.error("雲端同步出錯:", error);
-      alert(`⚠️ 雲端同步失敗: ${error.message || "請檢查後端連線狀態"}`);
+    } catch (error) {
+      setHasChanges(true);
+      setSaveFeedback({
+        itemId,
+        status: 'error',
+        message: '儲存失敗：' + (error instanceof Error ? error.message : '請檢查網路連線'),
+      });
+    } finally {
+      settingWriteRef.current = false;
     }
   };
 
@@ -455,7 +467,8 @@ export function SettingsPanel({ projectId, chapterId }: SettingsPanelProps) {
   };
 
   const handleAddItem = async (categoryName: string, type: string) => {
-    if (!confirmLeave()) return; 
+    if (!isEditable || !confirmLeave()) return;
+    settingWriteRef.current = true;
     try {
       const res = await fetch('/api/settings', {
         method: 'POST',
@@ -469,8 +482,11 @@ export function SettingsPanel({ projectId, chapterId }: SettingsPanelProps) {
         })
       });
 
-      if (!res.ok) throw new Error('新增至資料庫失敗');
-      const realItem = await res.json(); 
+      if (!res.ok) {
+        const errorData = await res.json().catch(() => ({}));
+        throw new Error(errorData.error || '新增至資料庫失敗');
+      }
+      const realItem = await res.json();
 
       const alignedRealItem = {
         ...realItem,
@@ -485,17 +501,16 @@ export function SettingsPanel({ projectId, chapterId }: SettingsPanelProps) {
         });
       }
 
-      await fetchSettings(); 
-      isSavingOrResettingRef.current = true;
       setSelectedItem(alignedRealItem);
       setViewMode('form');
-      setHasChanges(false); 
-      setTimeout(() => {
-        isSavingOrResettingRef.current = false;
-        setHasChanges(false);
-      }, 150);
+      setIsMobileSidebarOpen(false);
+      setExternalUpdate(null);
+      setHasChanges(false);
+      void fetchSettings();
     } catch (error) {
-      console.error(error);
+      alert('新增設定失敗：' + (error instanceof Error ? error.message : '請檢查網路連線'));
+    } finally {
+      settingWriteRef.current = false;
     }
   };
 
@@ -582,7 +597,7 @@ export function SettingsPanel({ projectId, chapterId }: SettingsPanelProps) {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center">
+      <div className="h-full bg-slate-50 flex flex-col items-center justify-center">
         <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-slate-900 mb-4"></div>
         <p className="text-sm text-slate-500 font-medium">正在連線雲端資料庫...</p>
       </div>
@@ -593,48 +608,71 @@ export function SettingsPanel({ projectId, chapterId }: SettingsPanelProps) {
   const currentActiveFormType = resolveFormType(selectedItem);
 
   return (
-    <div className="flex h-full w-full bg-slate-50 md:flex-row flex-col overflow-hidden">
-      <aside className="w-full md:w-80 h-full flex-shrink-0 border-r border-slate-200 bg-white p-4 pb-20 overflow-y-auto hidden md:block">
-        <SettingsSidebar 
-          data={settingsData}
-          onSelect={(item) => {
-            if (!confirmLeave()) return; 
+    <div className="relative flex h-full w-full min-w-0 bg-slate-50 flex-col lg:flex-row overflow-hidden">
+      {saveFeedback && saveFeedback.itemId === selectedItem?.id && viewMode === 'form' && (
+        <p
+          role={saveFeedback.status === 'error' ? 'alert' : 'status'}
+          className={cn(
+            'pointer-events-none fixed inset-x-3 bottom-3 z-50 mx-auto w-fit max-w-[calc(100%-1.5rem)] rounded-lg border bg-white px-4 py-2 text-sm font-medium shadow-lg',
+            saveFeedback.status === 'error' ? 'border-red-200 text-red-700' : 'border-slate-200 text-slate-700'
+          )}
+        >
+          {saveFeedback.message}
+        </p>
+      )}
+      <aside id="settings-sidebar" className={cn(
+        "absolute inset-0 z-20 min-h-0 flex-col bg-white lg:static lg:z-auto lg:flex lg:w-72 lg:shrink-0 lg:border-r lg:border-slate-200 xl:w-80",
+        isMobileSidebarOpen ? "flex" : "hidden"
+      )}>
+        <div className="flex items-center justify-between border-b border-slate-100 px-3 py-1 lg:hidden">
+          <h2 className="font-semibold text-slate-800">設定項目</h2>
+          <button type="button" onClick={() => setIsMobileSidebarOpen(false)} aria-label="關閉設定項目" className="grid size-10 place-items-center rounded-lg text-slate-600 hover:bg-slate-100">
+            <X size={18} />
+          </button>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 lg:p-4">
+          <SettingsSidebar
+            data={settingsData}
+            onSelect={(item) => {
+              if (!confirmLeave()) return;
 
-            // 🌟 核心修復：從最新的 settingsData 或 globalAllSettings 中取出包含最新 formType 的物件本體
-            const latestItemFromState = settingsData
-              .flatMap(g => g.items)
-              .find(i => i.id === item.id) || item;
+              // 🌟 核心修復：從最新的 settingsData 或 globalAllSettings 中取出包含最新 formType 的物件本體
+              const latestItemFromState = settingsData
+                .flatMap(g => g.items)
+                .find(i => i.id === item.id) || item;
 
-            const aligned = {
-              ...latestItemFromState,
-              formType: resolveFormType(latestItemFromState)
-            };
+              const aligned = {
+                ...latestItemFromState,
+                formType: resolveFormType(latestItemFromState)
+              };
 
-            isSavingOrResettingRef.current = true;
-            setSelectedItem(aligned);
-            setViewMode('form'); 
-            setHasChanges(false); 
-            setExternalUpdate(null); 
-            setTimeout(() => {
-              isSavingOrResettingRef.current = false;
+              isSavingOrResettingRef.current = true;
+              setSelectedItem(aligned);
+              setViewMode('form');
+              setIsMobileSidebarOpen(false);
               setHasChanges(false);
-            }, 150);
-          }} 
-          selectedId={selectedItem?.id}
-          onAdd={handleAddItem}
-          onDelete={handleDeleteItem}
-          onAddCategory={handleAddCategory}
-          onDeleteCategory={handleDeleteCategory}
-          onRenameCategory={handleRenameCategory}
-        />
+              setExternalUpdate(null);
+              setTimeout(() => {
+                isSavingOrResettingRef.current = false;
+                setHasChanges(false);
+              }, 150);
+            }}
+            selectedId={selectedItem?.id}
+            onAdd={handleAddItem}
+            onDelete={handleDeleteItem}
+            onAddCategory={handleAddCategory}
+            onDeleteCategory={handleDeleteCategory}
+            onRenameCategory={handleRenameCategory}
+          />
+        </div>
       </aside>
 
       {/* 🎯 右側主舞台 */}
-      <main className="flex-1 min-w-0 overflow-y-auto p-4 md:p-8 flex flex-col h-full">
+      <main className="flex-1 min-h-0 min-w-0 overflow-y-auto p-3 md:p-8 flex flex-col h-full">
         <div className="mx-auto w-full max-w-5xl flex-1 flex flex-col h-full min-w-0">
           
           {externalUpdate && (
-            <div className="bg-amber-100 text-amber-800 px-6 py-2.5 flex items-center justify-between text-sm shadow-sm border border-amber-200 rounded-lg mb-4 animate-in slide-in-from-top duration-300 shrink-0">
+            <div className="bg-amber-100 text-amber-800 px-3 sm:px-6 py-2.5 flex flex-wrap gap-2 items-center justify-between text-sm shadow-sm border border-amber-200 rounded-lg mb-4 animate-in slide-in-from-top duration-300 shrink-0">
               <div className="flex items-center gap-2 font-medium">
                 <BellRing className="w-4 h-4 text-amber-600 animate-bounce" />
                 <span>✨ <strong>{externalUpdate.authorName}</strong> 剛剛更新了這個設定項目！</span>
@@ -658,8 +696,8 @@ export function SettingsPanel({ projectId, chapterId }: SettingsPanelProps) {
 
           {/* 上方導覽列 */}
           <div className="mb-6 flex flex-wrap items-center justify-between gap-4 flex-shrink-0 w-full min-w-0">
-            <div className="flex items-center gap-4">
-              <h1 className="text-2xl font-bold text-slate-800 truncate">
+            <div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-4">
+              <h1 className="min-w-0 text-xl sm:text-2xl font-bold text-slate-800 truncate">
                 {viewMode === 'graph' ? '全域人物關係圖' : 
                  viewMode === 'chapter_manager' ? '🎬 本章登場要素配置' :
                  selectedItem ? `${selectedItem.name} ${hasChanges ? '*(已修改)' : '(編輯中)'}` : "未選取項目"}
@@ -669,7 +707,7 @@ export function SettingsPanel({ projectId, chapterId }: SettingsPanelProps) {
                 <>
                   <select
                     value={currentActiveFormType}
-                    disabled={!isEditable}
+                    disabled={!isEditable || isSavingSetting}
                     onChange={async (e) => {
                       if (!selectedItem) return;
                       const newType = e.target.value;
@@ -748,7 +786,10 @@ export function SettingsPanel({ projectId, chapterId }: SettingsPanelProps) {
               )}
             </div>
             
-            <div className="flex flex-wrap gap-1.5 flex-shrink-0 items-center">
+            <div className="flex max-w-full flex-wrap gap-1.5 items-center">
+              <button type="button" onClick={() => setIsMobileSidebarOpen(true)} aria-expanded={isMobileSidebarOpen} aria-controls="settings-sidebar" className="flex min-h-10 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50 lg:hidden">
+                <List size={16} /> 設定項目
+              </button>
               {isEditable && !chapterId && (
                 <button 
                   onClick={() => { if (!confirmLeave()) return; setIsImportModalOpen(true); }}
@@ -796,10 +837,10 @@ export function SettingsPanel({ projectId, chapterId }: SettingsPanelProps) {
           <div className={`flex-1 w-full min-w-0 ${
             viewMode === 'chapter_manager' 
               ? 'flex flex-col gap-6' 
-              : 'flex md:flex-row flex-col gap-6 items-start'
+              : 'flex xl:flex-row flex-col gap-4 xl:gap-6 items-start'
           }`}>
             
-            <div className="flex-1 min-w-0 h-full">
+            <div className="flex-1 w-full min-w-0 h-full">
                {viewMode === 'timeline' ? (
                   <TimelineView 
                     allSettings={globalAllSettings}       
@@ -810,7 +851,7 @@ export function SettingsPanel({ projectId, chapterId }: SettingsPanelProps) {
                 ) : viewMode === 'graph' ? (
                     <RelationGraph allSettings={globalAllSettings} highlightedIds={highlightedIds} onNodeSelect={handleNodeSelectFromGraph} />
                 ) : viewMode === 'chapter_manager' ? (
-                    <div className="w-full min-w-0 rounded-lg border border-slate-200 bg-white p-8 shadow-sm flex flex-col space-y-6 overflow-y-auto max-h-[calc(100vh-200px)]">
+                    <div className="w-full min-w-0 rounded-lg border border-slate-200 bg-white p-3 sm:p-8 shadow-sm flex flex-col space-y-6 overflow-y-auto xl:max-h-[calc(100dvh-200px)]">
                       <div className="flex items-start justify-between border-b border-slate-100 pb-4 flex-shrink-0">
                         <div>
                           <h3 className="text-2xl font-bold text-slate-900 mb-1">🎬 本章登場設定管理</h3>
@@ -890,9 +931,9 @@ export function SettingsPanel({ projectId, chapterId }: SettingsPanelProps) {
                       </div>
                     </div>
                 ) : selectedItem ? (
-                  <fieldset 
-                    disabled={!isEditable}
-                    className="w-full min-w-0 rounded-lg border border-slate-200 bg-white p-8 shadow-sm overflow-x-auto"
+                  <fieldset
+                    disabled={!isEditable || isSavingSetting}
+                    className="w-full min-w-0 rounded-lg border border-slate-200 bg-white p-3 sm:p-8 shadow-sm overflow-x-auto"
                   >
                     {!isEditable && (
                       <div className="mb-6 flex items-center gap-2 rounded-md bg-slate-50 border border-slate-200 p-3 text-sm text-slate-600">
@@ -917,6 +958,22 @@ export function SettingsPanel({ projectId, chapterId }: SettingsPanelProps) {
                       />
                     ) : (
                       <>
+                        {isEditable && (
+                          <div className="mb-5 flex flex-wrap items-end gap-x-4 gap-y-2 border-b border-slate-100 pb-3">
+                            <div className="w-full min-w-0 sm:max-w-72">
+                              <label htmlFor="setting-version-name" className="mb-1 block text-sm font-medium text-slate-600">
+                                存檔名稱（選填）
+                              </label>
+                              <Input
+                                id="setting-version-name"
+                                type="text"
+                                value={versionDraft.itemId === selectedItem.id ? versionDraft.name : ''}
+                                onChange={(event) => setVersionDraft({ itemId: selectedItem.id, name: event.target.value })}
+                              />
+                            </div>
+                          </div>
+                        )}
+
                         {currentActiveFormType === 'character' && (
                           <CharacterForm
                             key={`${selectedItem.id}-${currentActiveFormType}-${saveTick}`}
@@ -972,8 +1029,9 @@ export function SettingsPanel({ projectId, chapterId }: SettingsPanelProps) {
                         {currentActiveFormType === 'custom' && (
                           <DynamicForm 
                             key={`${selectedItem.id}-${currentActiveFormType}-${saveTick}`} 
-                            item={selectedItem} 
-                            onSave={handleUpdateItem} 
+                            item={selectedItem}
+                            onSave={handleUpdateItem}
+                            onDirty={handleMarkDirty}
                           />
                         )}
                       </>
@@ -996,7 +1054,7 @@ export function SettingsPanel({ projectId, chapterId }: SettingsPanelProps) {
 
             {/* 🎯 右側時光機歷史面板 */}
             {isLocalHistoryOpen && selectedItem && (
-              <aside className="w-80 flex-shrink-0 border-l border-slate-200 bg-white p-4 overflow-y-auto flex flex-col h-full max-h-[calc(100vh-160px)] animate-in slide-in-from-right duration-200 shadow-sm rounded-xl">
+              <aside className="w-full xl:w-80 flex-shrink-0 border border-slate-200 bg-white p-3 sm:p-4 overflow-y-auto flex flex-col max-h-[min(36rem,calc(100dvh-8rem))] animate-in slide-in-from-right duration-200 shadow-sm rounded-xl">
                 <div className="flex items-center justify-between mb-4 border-b border-slate-100 pb-2 flex-shrink-0">
                   <h3 className="font-bold text-slate-800 flex items-center gap-2">
                     ⏳ 項目版本時光機
@@ -1046,7 +1104,7 @@ export function SettingsPanel({ projectId, chapterId }: SettingsPanelProps) {
                                     handleDeleteVersion(Number(ts));
                                   }
                                 }}
-                                className="absolute top-3 right-3 text-xs text-slate-400 hover:text-red-500 opacity-0 group-hover:opacity-100 transition-opacity duration-150 p-1"
+                                className="absolute top-3 right-3 text-xs text-slate-400 hover:text-red-500 opacity-100 transition-opacity duration-150 p-2"
                                 title="刪除此版本"
                               >
                                 🗑️

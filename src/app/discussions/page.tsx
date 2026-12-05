@@ -28,7 +28,7 @@ function DiscussionContent() {
 
 export default function DiscussionPage() {
   return (
-    <main className="min-h-screen bg-gray-50 p-8">
+    <main className="min-h-dvh bg-gray-50 p-3 sm:p-8">
       <Suspense fallback={
         <div className="text-center text-slate-500 py-20 bg-white rounded-xl shadow-sm border border-slate-200">
           正在準備討論區...

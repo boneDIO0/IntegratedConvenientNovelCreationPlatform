@@ -32,7 +32,7 @@ export default function NovelPagination({ currentPage, totalPages, onPageChange 
   }
 
   return (
-    <nav aria-label="作品分頁" className="max-w-6xl mx-auto mt-10 flex items-center justify-center gap-2">
+    <nav aria-label="作品分頁" className="max-w-6xl mx-auto mt-6 sm:mt-10 grid grid-cols-2 justify-items-center gap-2 sm:flex sm:items-center sm:justify-center">
       <button
         type="button"
         onClick={() => changePage(currentPage - 1)}
@@ -42,7 +42,7 @@ export default function NovelPagination({ currentPage, totalPages, onPageChange 
         上一頁
       </button>
 
-      <div className="flex items-center gap-1" aria-label={`第 ${currentPage} 頁，共 ${totalPages} 頁`}>
+      <div className="col-span-2 row-start-1 flex flex-wrap items-center justify-center gap-1" aria-label={`第 ${currentPage} 頁，共 ${totalPages} 頁`}>
         {getVisiblePages(currentPage, totalPages).map((page, index) =>
           page === 'ellipsis' ? (
             <span key={`ellipsis-${index}`} className="px-1 text-gray-400">…</span>
