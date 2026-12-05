@@ -889,35 +889,45 @@ export default function Editor({ novelId, chapterId, initialTitle, initialConten
 
   const canEditChapter = isEditable && !previewVersion;
   const saveDisabled = editor.isEmpty || isSaving || !isOnline;
+  const publishAction = canEditChapter && (
+    <button
+      type="button"
+      onClick={() => {
+        setIsToolsOpen(false);
+        void handleSave(chapterStatus === 'PUBLISHED' ? 'HIDDEN' : 'PUBLISHED');
+      }}
+      disabled={saveDisabled}
+      className={`min-h-10 grow whitespace-nowrap lg:grow-0 px-2.5 sm:px-4 py-2 rounded-lg font-semibold transition-all shadow-sm text-sm disabled:opacity-50 disabled:cursor-not-allowed border cursor-pointer ${
+        chapterStatus === 'PUBLISHED'
+          ? 'bg-white text-red-500 border-red-200 hover:bg-red-50'
+          : 'bg-emerald-500 text-white border-transparent hover:bg-emerald-600'
+      }`}
+    >
+      {isSaving ? '處理中...' : (chapterStatus === 'PUBLISHED' ? '隱藏此章節' : '公開發布')}
+    </button>
+  );
+  const saveDraftAction = canEditChapter && (
+    <button
+      type="button"
+      onClick={() => {
+        setIsToolsOpen(false);
+        void handleSave();
+      }}
+      disabled={saveDisabled}
+      className="min-h-10 whitespace-nowrap px-3 sm:px-5 py-2 rounded-lg font-semibold transition-all shadow-sm text-sm disabled:opacity-50 disabled:cursor-not-allowed bg-blue-600 text-white hover:bg-blue-700 cursor-pointer"
+    >
+      {isSaving ? '處理中...' : (
+        <>
+          <span className="sm:hidden">存檔</span>
+          <span className="hidden sm:inline">儲存草稿</span>
+        </>
+      )}
+    </button>
+  );
   const saveActions = canEditChapter && (
     <>
-      <button
-        type="button"
-        onClick={() => {
-          setIsToolsOpen(false);
-          void handleSave(chapterStatus === 'PUBLISHED' ? 'HIDDEN' : 'PUBLISHED');
-        }}
-        disabled={saveDisabled}
-        className={`min-h-10 grow whitespace-nowrap lg:grow-0 px-2.5 sm:px-4 py-2 rounded-lg font-semibold transition-all shadow-sm text-sm disabled:opacity-50 disabled:cursor-not-allowed border cursor-pointer ${
-          chapterStatus === 'PUBLISHED'
-            ? 'bg-white text-red-500 border-red-200 hover:bg-red-50'
-            : 'bg-emerald-500 text-white border-transparent hover:bg-emerald-600'
-        }`}
-      >
-        {isSaving ? '處理中...' : (chapterStatus === 'PUBLISHED' ? '隱藏此章節' : '公開發布')}
-      </button>
-
-      <button
-        type="button"
-        onClick={() => {
-          setIsToolsOpen(false);
-          void handleSave();
-        }}
-        disabled={saveDisabled}
-        className="min-h-10 grow whitespace-nowrap lg:grow-0 px-2.5 sm:px-5 py-2 rounded-lg font-semibold transition-all shadow-sm text-sm disabled:opacity-50 disabled:cursor-not-allowed bg-blue-600 text-white hover:bg-blue-700 cursor-pointer"
-      >
-        {isSaving ? '處理中...' : '儲存草稿'}
-      </button>
+      {publishAction}
+      {saveDraftAction}
     </>
   );
   const formatActions = (
@@ -1093,10 +1103,11 @@ export default function Editor({ novelId, chapterId, initialTitle, initialConten
             </div>
           </div>
 
-          <div className="shrink-0 lg:hidden">
+          <div className="flex shrink-0 items-center gap-1.5 lg:hidden">
+            {saveDraftAction}
             <Popover open={isToolsOpen} onOpenChange={setIsToolsOpen}>
               <PopoverTrigger asChild>
-                <button type="button" aria-label="章節工具" className="flex min-h-10 items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+                <button type="button" aria-label="章節工具" className="flex min-h-10 items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer">
                   <span>工具</span>
                   <ChevronDown size={16} aria-hidden="true" className={cn('transition-transform', isToolsOpen && 'rotate-180')} />
                 </button>
@@ -1110,7 +1121,7 @@ export default function Editor({ novelId, chapterId, initialTitle, initialConten
                 <div className="space-y-3">
                   {canEditChapter && (
                     <>
-                      <div className="flex flex-wrap gap-2">{saveActions}</div>
+                      <div className="flex flex-wrap gap-2">{publishAction}</div>
                       <div className="flex items-center gap-1 rounded-lg bg-slate-50 px-2 py-1" aria-label="文字格式" role="group">
                         {formatActions}
                       </div>
