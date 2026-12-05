@@ -187,9 +187,16 @@ function canonicalizeValue(value: unknown): unknown {
     const sorted: Record<string, unknown> = {};
     for (const key of Object.keys(record).sort()) {
       const item = record[key];
-      if (item !== undefined) {
-        sorted[key] = canonicalizeValue(item);
+      if (item === undefined || item === null) continue;
+      if (key === 'marks' && Array.isArray(item) && item.length === 0) continue;
+      if (key === 'content' && Array.isArray(item) && item.length === 0) continue;
+      if (key === 'attrs' && typeof item === 'object' && !Array.isArray(item)) {
+        const normalizedAttrs = canonicalizeValue(item) as Record<string, unknown>;
+        if (Object.keys(normalizedAttrs).length === 0) continue;
+        sorted[key] = normalizedAttrs;
+        continue;
       }
+      sorted[key] = canonicalizeValue(item);
     }
     return sorted;
   }
@@ -197,9 +204,19 @@ function canonicalizeValue(value: unknown): unknown {
 }
 
 /**
- * 產生穩定的區塊指紋（包含文字與粗體／斜體等格式標記）。
+ * 產生穩定的區塊指紋（包含文字與粗體／斜體等格式標記，忽略空屬性與預設空陣列差異）。
  */
 export function serializeBlockKey(node: TiptapNode): string {
+  // 將只含空字串 text 節點的 paragraph 視為標準空白 paragraph
+  if (
+    node.type === 'paragraph' &&
+    Array.isArray(node.content) &&
+    node.content.length === 1 &&
+    node.content[0].type === 'text' &&
+    node.content[0].text === ''
+  ) {
+    return JSON.stringify(canonicalizeValue({ ...node, content: undefined }));
+  }
   return JSON.stringify(canonicalizeValue(node));
 }
 
@@ -628,14 +645,88 @@ export function buildThreeWayMergeHunks(
         }
       }
     } else {
-      hunkSeq += 1;
-      hunks.push({
-        id: `hunk-${hunkSeq}`,
-        kind: 'conflict',
-        baseBlocks: baseSlice,
-        localBlocks: localSlice,
-        remoteBlocks: remoteSlice,
-      });
+      // 在衝突群組內部先剝離雙方完全相同的段落，避免原有未變動段落被誤包入衝突區塊而重複
+      const localSliceKeys = localSlice.map(serializeBlockKey);
+      const remoteSliceKeys = remoteSlice.map(serializeBlockKey);
+      const innerMatches = computeLcsMatches(localSliceKeys, remoteSliceKeys);
+
+      if (innerMatches.length === 0) {
+        hunkSeq += 1;
+        hunks.push({
+          id: `hunk-${hunkSeq}`,
+          kind: 'conflict',
+          baseBlocks: baseSlice,
+          localBlocks: localSlice,
+          remoteBlocks: remoteSlice,
+        });
+      } else {
+        const innerSentinels: Array<[number, number]> = [
+          ...innerMatches,
+          [localSlice.length, remoteSlice.length],
+        ];
+        let prevInnerL = -1;
+        let prevInnerR = -1;
+        let baseUsed = false;
+
+        for (const [nextInnerL, nextInnerR] of innerSentinels) {
+          const subLocal = localSlice.slice(prevInnerL + 1, nextInnerL).map(cloneNode);
+          const subRemote = remoteSlice.slice(prevInnerR + 1, nextInnerR).map(cloneNode);
+
+          if (subLocal.length > 0 && subRemote.length > 0) {
+            hunkSeq += 1;
+            hunks.push({
+              id: `hunk-${hunkSeq}`,
+              kind: 'conflict',
+              baseBlocks: !baseUsed ? baseSlice.map(cloneNode) : [],
+              localBlocks: subLocal,
+              remoteBlocks: subRemote,
+            });
+            baseUsed = true;
+          } else if (subLocal.length > 0) {
+            hunkSeq += 1;
+            hunks.push({
+              id: `hunk-${hunkSeq}`,
+              kind: 'local_change',
+              subType: 'added',
+              baseBlocks: [],
+              localBlocks: subLocal,
+              remoteBlocks: [],
+            });
+          } else if (subRemote.length > 0) {
+            hunkSeq += 1;
+            hunks.push({
+              id: `hunk-${hunkSeq}`,
+              kind: 'remote_change',
+              subType: 'added',
+              baseBlocks: [],
+              localBlocks: [],
+              remoteBlocks: subRemote,
+            });
+          }
+
+          if (nextInnerL < localSlice.length) {
+            const matchedBlock = cloneNode(localSlice[nextInnerL]);
+            const last = hunks[hunks.length - 1];
+            if (last && last.kind === 'unchanged') {
+              last.baseBlocks.push(cloneNode(matchedBlock));
+              last.localBlocks.push(cloneNode(matchedBlock));
+              last.remoteBlocks.push(cloneNode(matchedBlock));
+            } else {
+              hunkSeq += 1;
+              hunks.push({
+                id: `hunk-${hunkSeq}`,
+                kind: 'unchanged',
+                baseBlocks: [cloneNode(matchedBlock)],
+                localBlocks: [cloneNode(matchedBlock)],
+                remoteBlocks: [cloneNode(matchedBlock)],
+              });
+            }
+          }
+
+          prevInnerL = nextInnerL;
+          prevInnerR = nextInnerR;
+        }
+      }
     }
 
     bPos = spanEnd;
@@ -667,6 +758,299 @@ export function getDefaultResolutions(hunks: MergeHunk[]): Record<string, HunkRe
   return map;
 }
 
+function tokenizeForInlineMerge(text: string): string[] {
+  const chars = Array.from(text);
+  if (chars.length <= 800) {
+    return chars;
+  }
+  // 超長段落改以標點／空白／換行切分，兼顧準確度與效能
+  const parts = text.match(/(\n|[^\s\n，。！？；：、,.!?;:]+|[，。！？；：、,.!?;:\s]+)/g);
+  return parts ?? chars;
+}
+
+function mergeTwoSegmentsWithoutDuplicatePrefix(
+  first: string[],
+  second: string[]
+): string[] {
+  let prefixLen = 0;
+  while (
+    prefixLen < first.length &&
+    prefixLen < second.length &&
+    first[prefixLen] === second[prefixLen] &&
+    first[prefixLen] !== '\n'
+  ) {
+    prefixLen += 1;
+  }
+
+  // 若共同前綴少於 4 個字，視為兩段獨立新文，不做前綴合併
+  if (prefixLen < 4) {
+    return [...first, ...second];
+  }
+
+  const prefix = first.slice(0, prefixLen);
+  const firstRest = first.slice(prefixLen);
+  const secondRest = second.slice(prefixLen);
+  const separator = prefix[prefix.length - 1] === ' ' ? [' '] : [];
+
+  return [...prefix, ...firstRest, ...separator, ...secondRest];
+}
+
+/**
+ * 段落內三方文字智慧合併：
+ * 以 base 為共同基準，保留原有文字一次並疊合雙方各自的新增／修改／刪除，
+ * 避免選擇「保留雙方修改」時把原本就有的文字重複複製兩次。
+ */
+export function smartMergeThreeWayText(
+  baseText: string,
+  localText: string,
+  remoteText: string,
+  order: 'local_first' | 'remote_first'
+): string {
+  if (localText === remoteText) return localText;
+  if (localText === baseText) return remoteText;
+  if (remoteText === baseText) return localText;
+
+  const baseTokens = tokenizeForInlineMerge(baseText);
+  const localTokens = tokenizeForInlineMerge(localText);
+  const remoteTokens = tokenizeForInlineMerge(remoteText);
+
+  if (baseTokens.length === 0) {
+    const first = order === 'local_first' ? localTokens : remoteTokens;
+    const second = order === 'local_first' ? remoteTokens : localTokens;
+    return mergeTwoSegmentsWithoutDuplicatePrefix(first, second).join('');
+  }
+
+  const localRegions = buildChangeRegions(baseTokens, localTokens);
+  const remoteRegions = buildChangeRegions(baseTokens, remoteTokens);
+
+  const result: string[] = [];
+  let li = 0;
+  let ri = 0;
+  let bPos = 0;
+  let lPos = 0;
+  let rPos = 0;
+  const totalBase = baseTokens.length;
+
+  while (bPos < totalBase || li < localRegions.length || ri < remoteRegions.length) {
+    const nextL = li < localRegions.length ? localRegions[li] : null;
+    const nextR = ri < remoteRegions.length ? remoteRegions[ri] : null;
+
+    const nextChangeBase = Math.min(
+      nextL ? nextL.bStart : totalBase + 1,
+      nextR ? nextR.bStart : totalBase + 1
+    );
+
+    if (bPos < nextChangeBase && bPos < totalBase) {
+      const unchangedEnd = Math.min(totalBase, nextChangeBase);
+      const count = unchangedEnd - bPos;
+      result.push(...baseTokens.slice(bPos, unchangedEnd));
+      bPos += count;
+      lPos += count;
+      rPos += count;
+      continue;
+    }
+
+    if (!nextL && !nextR) break;
+
+    const lReady = nextL !== null && nextL.bStart === bPos;
+    const rReady = nextR !== null && nextR.bStart === bPos;
+
+    let isClusterConflict = false;
+    if (lReady && rReady && nextL && nextR) {
+      isClusterConflict = regionsOverlap(nextL, nextR);
+    } else if (lReady && nextL && nextR) {
+      isClusterConflict = regionsOverlap(nextL, nextR);
+    } else if (rReady && nextR && nextL) {
+      isClusterConflict = regionsOverlap(nextR, nextL);
+    }
+
+    if (!isClusterConflict) {
+      const preferLocal =
+        lReady &&
+        (!rReady ||
+          (nextL !== null && nextL.bStart === nextL.bEnd && nextR !== null && nextR.bStart < nextR.bEnd));
+
+      if (preferLocal && nextL) {
+        result.push(...localTokens.slice(nextL.tStart, nextL.tEnd));
+        const baseSpan = nextL.bEnd - nextL.bStart;
+        li += 1;
+        bPos = nextL.bEnd;
+        lPos = nextL.tEnd;
+        rPos += baseSpan;
+        continue;
+      }
+
+      if (rReady && nextR) {
+        result.push(...remoteTokens.slice(nextR.tStart, nextR.tEnd));
+        const baseSpan = nextR.bEnd - nextR.bStart;
+        ri += 1;
+        bPos = nextR.bEnd;
+        rPos = nextR.tEnd;
+        lPos += baseSpan;
+        continue;
+      }
+    }
+
+    const spanStart = bPos;
+    let spanEnd = bPos;
+    const lClusterStart = lPos;
+    const rClusterStart = rPos;
+    let lastLBEnd = bPos;
+    let lastLPos = lPos;
+    let lastRBEnd = bPos;
+    let lastRPos = rPos;
+
+    if (lReady && nextL) {
+      spanEnd = Math.max(spanEnd, nextL.bEnd);
+      lastLBEnd = nextL.bEnd;
+      lastLPos = nextL.tEnd;
+      li += 1;
+    }
+    if (
+      rReady &&
+      nextR &&
+      (spanEnd === spanStart ||
+        regionsOverlap({ bStart: spanStart, bEnd: spanEnd, tStart: 0, tEnd: 0 }, nextR))
+    ) {
+      spanEnd = Math.max(spanEnd, nextR.bEnd);
+      lastRBEnd = nextR.bEnd;
+      lastRPos = nextR.tEnd;
+      ri += 1;
+    }
+
+    let expanded = true;
+    while (expanded) {
+      expanded = false;
+      const currentSpan: ChangeRegion = { bStart: spanStart, bEnd: spanEnd, tStart: 0, tEnd: 0 };
+
+      if (li < localRegions.length && regionsOverlap(currentSpan, localRegions[li])) {
+        const region = localRegions[li];
+        spanEnd = Math.max(spanEnd, region.bEnd);
+        lastLBEnd = region.bEnd;
+        lastLPos = region.tEnd;
+        li += 1;
+        expanded = true;
+      }
+
+      const updatedSpan: ChangeRegion = { bStart: spanStart, bEnd: spanEnd, tStart: 0, tEnd: 0 };
+      if (ri < remoteRegions.length && regionsOverlap(updatedSpan, remoteRegions[ri])) {
+        const region = remoteRegions[ri];
+        spanEnd = Math.max(spanEnd, region.bEnd);
+        lastRBEnd = region.bEnd;
+        lastRPos = region.tEnd;
+        ri += 1;
+        expanded = true;
+      }
+    }
+
+    const lClusterEnd = lastLPos + (spanEnd - lastLBEnd);
+    const rClusterEnd = lastRPos + (spanEnd - lastRBEnd);
+
+    const lSeg = localTokens.slice(lClusterStart, lClusterEnd);
+    const rSeg = remoteTokens.slice(rClusterStart, rClusterEnd);
+
+    if (lSeg.length === rSeg.length && lSeg.every((tok, idx) => tok === rSeg[idx])) {
+      result.push(...lSeg);
+    } else {
+      const first = order === 'local_first' ? lSeg : rSeg;
+      const second = order === 'local_first' ? rSeg : lSeg;
+      result.push(...first, ...second);
+    }
+
+    bPos = spanEnd;
+    lPos = lClusterEnd;
+    rPos = rClusterEnd;
+  }
+
+  return result.join('');
+}
+
+/**
+ * 判斷衝突區塊是否為「針對既有段落的共同修改」（雙方確實保留相當比例的原句，適合段內智慧合併而不重複原本文字）。
+ * 若雙方只是把舊段徹底重寫成兩段截然不同的新段落，則維持兩段各自保留。
+ */
+export function hasSharedBaseForInlineMerge(hunk: MergeHunk): boolean {
+  if (hunk.kind !== 'conflict') return false;
+  if (hunk.localBlocks.length === 0 || hunk.remoteBlocks.length === 0) return false;
+
+  const baseText = extractBlocksPlainText(hunk.baseBlocks).trim();
+  const localText = extractBlocksPlainText(hunk.localBlocks);
+  const remoteText = extractBlocksPlainText(hunk.remoteBlocks);
+
+  if (baseText.length > 0) {
+    const baseTokens = tokenizeForInlineMerge(baseText);
+    const localTokens = tokenizeForInlineMerge(localText);
+    const remoteTokens = tokenizeForInlineMerge(remoteText);
+
+    const localMatchCount = computeLcsMatches(baseTokens, localTokens).length;
+    const remoteMatchCount = computeLcsMatches(baseTokens, remoteTokens).length;
+    const minMatch = Math.min(localMatchCount, remoteMatchCount);
+    const minRequiredTokens = Math.min(2, baseTokens.length);
+
+    return minMatch >= minRequiredTokens && minMatch / baseTokens.length >= 0.4;
+  }
+
+  // 若無 base（例如全新空白章節同時開始寫）但雙方為單段且開頭共用相同文字（>= 4 字），也走智慧合併避免重複
+  if (hunk.localBlocks.length === 1 && hunk.remoteBlocks.length === 1) {
+    const localChars = Array.from(localText);
+    const remoteChars = Array.from(remoteText);
+    let commonPrefix = 0;
+    while (
+      commonPrefix < localChars.length &&
+      commonPrefix < remoteChars.length &&
+      localChars[commonPrefix] === remoteChars[commonPrefix]
+    ) {
+      commonPrefix += 1;
+    }
+    return commonPrefix >= 4;
+  }
+
+  return false;
+}
+
+/**
+ * 依指定決策解析單一區塊最終輸出的 Tiptap 段落節點陣列（供預覽與正式存檔共用，確保 100% 一致）。
+ */
+export function resolveHunkBlocks(
+  hunk: MergeHunk,
+  choice: HunkResolution,
+  customTexts: Record<string, string> = {}
+): TiptapNode[] {
+  if (hunk.kind === 'unchanged') {
+    return hunk.localBlocks.map(cloneNode);
+  }
+
+  switch (choice) {
+    case 'local':
+      return hunk.localBlocks.map(cloneNode);
+    case 'remote':
+      return hunk.remoteBlocks.map(cloneNode);
+    case 'both_local_first':
+    case 'both_remote_first': {
+      const order = choice === 'both_local_first' ? 'local_first' : 'remote_first';
+      if (hasSharedBaseForInlineMerge(hunk)) {
+        const mergedText = smartMergeThreeWayText(
+          extractBlocksPlainText(hunk.baseBlocks),
+          extractBlocksPlainText(hunk.localBlocks),
+          extractBlocksPlainText(hunk.remoteBlocks),
+          order
+        );
+        return plainTextToTiptapBlocks(mergedText);
+      }
+      return order === 'local_first'
+        ? [...hunk.localBlocks.map(cloneNode), ...hunk.remoteBlocks.map(cloneNode)]
+        : [...hunk.remoteBlocks.map(cloneNode), ...hunk.localBlocks.map(cloneNode)];
+    }
+    case 'custom': {
+      const raw = customTexts[hunk.id] ?? '';
+      return plainTextToTiptapBlocks(raw);
+    }
+    default:
+      // 尚未決策的衝突區塊（僅在預覽模式下出現）：暫顯示我的版本供參考
+      return hunk.localBlocks.map(cloneNode);
+  }
+}
+
 /**
  * 根據各區塊決策與手動改寫文字，組裝最終的 Tiptap JSON 文件。
  */
@@ -679,35 +1063,7 @@ export function buildMergedDocument(
 
   for (const hunk of hunks) {
     const choice = resolutions[hunk.id];
-
-    if (hunk.kind === 'unchanged') {
-      mergedBlocks.push(...hunk.localBlocks.map(cloneNode));
-      continue;
-    }
-
-    switch (choice) {
-      case 'local':
-        mergedBlocks.push(...hunk.localBlocks.map(cloneNode));
-        break;
-      case 'remote':
-        mergedBlocks.push(...hunk.remoteBlocks.map(cloneNode));
-        break;
-      case 'both_local_first':
-        mergedBlocks.push(...hunk.localBlocks.map(cloneNode), ...hunk.remoteBlocks.map(cloneNode));
-        break;
-      case 'both_remote_first':
-        mergedBlocks.push(...hunk.remoteBlocks.map(cloneNode), ...hunk.localBlocks.map(cloneNode));
-        break;
-      case 'custom': {
-        const raw = customTexts[hunk.id] ?? '';
-        mergedBlocks.push(...plainTextToTiptapBlocks(raw));
-        break;
-      }
-      default:
-        // 尚未決策的衝突區塊（僅在預覽模式下出現）：暫時同時列出方便參考
-        mergedBlocks.push(...hunk.localBlocks.map(cloneNode));
-        break;
-    }
+    mergedBlocks.push(...resolveHunkBlocks(hunk, choice, customTexts));
   }
 
   if (mergedBlocks.length === 0) {
@@ -759,13 +1115,21 @@ export function getMergeSummary(
 }
 
 /**
- * 產生手動融合編輯器的預設起始文字（衝突時列出雙方段落，單邊變動時列出該側段落）。
+ * 產生手動融合編輯器的預設起始文字（修改同一段落時直接預填智慧去重合併後的文字，不重複貼上原本就有的文字）。
  */
 export function getInitialCustomText(hunk: MergeHunk): string {
   const localText = extractBlocksPlainText(hunk.localBlocks);
   const remoteText = extractBlocksPlainText(hunk.remoteBlocks);
 
   if (hunk.kind === 'conflict') {
+    if (hasSharedBaseForInlineMerge(hunk)) {
+      return smartMergeThreeWayText(
+        extractBlocksPlainText(hunk.baseBlocks),
+        localText,
+        remoteText,
+        'local_first'
+      );
+    }
     if (localText && remoteText) {
       return `${localText}\n\n${remoteText}`;
     }

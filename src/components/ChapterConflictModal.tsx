@@ -21,6 +21,9 @@ import {
   getDefaultResolutions,
   getInitialCustomText,
   getMergeSummary,
+  hasSharedBaseForInlineMerge,
+  resolveHunkBlocks,
+  smartMergeThreeWayText,
   type ChapterSnapshot,
   type ChangeSubType,
   type HunkResolution,
@@ -77,16 +80,16 @@ function hasActiveTextSelection(): boolean {
   return Boolean(window.getSelection()?.toString())
 }
 
-function getResolutionLabel(choice: HunkResolution): string {
+function getResolutionLabel(choice: HunkResolution, isInlineSharedBase = false): string {
   switch (choice) {
     case 'local':
       return '保留我的版本'
     case 'remote':
       return '採用遠端版本'
     case 'both_local_first':
-      return '兩段保留（我前遠後）'
+      return isInlineSharedBase ? '智慧合併雙方修改（我前遠後）' : '兩段保留（我前遠後）'
     case 'both_remote_first':
-      return '兩段保留（遠前我後）'
+      return isInlineSharedBase ? '智慧合併雙方修改（遠前我後）' : '兩段保留（遠前我後）'
     case 'custom':
       return '手動融合改寫'
     default:
@@ -367,7 +370,7 @@ export function ChapterConflictModal({
                   onClick={() => applyBatchConflictChoice('both_local_first')}
                   className="px-2.5 py-1 rounded-md bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 font-semibold transition-colors cursor-pointer"
                 >
-                  衝突皆兩段保留
+                  衝突皆合併雙方
                 </button>
               </div>
 
@@ -1010,6 +1013,25 @@ export function ChapterConflictModal({
                 const choice = resolutions[hunk.id]
                 const isResolved = choice !== null && choice !== undefined
                 const showBase = Boolean(expandedBaseIds[hunk.id])
+                const useSmartInlineMerge = hasSharedBaseForInlineMerge(hunk)
+                const smartMergeLocalFirst = useSmartInlineMerge
+                  ? smartMergeThreeWayText(
+                      extractBlocksPlainText(hunk.baseBlocks),
+                      extractBlocksPlainText(hunk.localBlocks),
+                      extractBlocksPlainText(hunk.remoteBlocks),
+                      'local_first'
+                    )
+                  : null
+                const smartMergeRemoteFirst = useSmartInlineMerge
+                  ? smartMergeThreeWayText(
+                      extractBlocksPlainText(hunk.baseBlocks),
+                      extractBlocksPlainText(hunk.localBlocks),
+                      extractBlocksPlainText(hunk.remoteBlocks),
+                      'remote_first'
+                    )
+                  : null
+                const smartMergeIsOrderIndependent =
+                  useSmartInlineMerge && smartMergeLocalFirst === smartMergeRemoteFirst
 
                 return (
                   <div
@@ -1044,7 +1066,12 @@ export function ChapterConflictModal({
                           }`}
                         >
                           {isResolved
-                            ? `已選擇：${getResolutionLabel(choice)}`
+                            ? `已選擇：${
+                                smartMergeIsOrderIndependent &&
+                                (choice === 'both_local_first' || choice === 'both_remote_first')
+                                  ? '智慧合併雙方修改（不重複原文）'
+                                  : getResolutionLabel(choice, useSmartInlineMerge)
+                              }`
                             : '雙方在同一位置有不同修改，請選擇要保留的版本'}
                         </span>
                       </div>
@@ -1214,30 +1241,44 @@ export function ChapterConflictModal({
                           採用遠端
                         </button>
                         {hunk.localBlocks.length > 0 && hunk.remoteBlocks.length > 0 && (
-                          <>
+                          smartMergeIsOrderIndependent ? (
                             <button
                               type="button"
                               onClick={() => selectHunkResolution(hunk, 'both_local_first')}
                               className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
-                                choice === 'both_local_first'
+                                choice === 'both_local_first' || choice === 'both_remote_first'
                                   ? 'bg-purple-600 text-white border-purple-600 shadow-xs'
                                   : 'bg-white text-purple-700 border-purple-200 hover:bg-purple-50'
                               }`}
                             >
-                              兩段都保留（我前遠後）
+                              合併雙方修改（不重複原文）
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => selectHunkResolution(hunk, 'both_remote_first')}
-                              className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
-                                choice === 'both_remote_first'
-                                  ? 'bg-purple-600 text-white border-purple-600 shadow-xs'
-                                  : 'bg-white text-purple-700 border-purple-200 hover:bg-purple-50'
-                              }`}
-                            >
-                              兩段都保留（遠前我後）
-                            </button>
-                          </>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => selectHunkResolution(hunk, 'both_local_first')}
+                                className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+                                  choice === 'both_local_first'
+                                    ? 'bg-purple-600 text-white border-purple-600 shadow-xs'
+                                    : 'bg-white text-purple-700 border-purple-200 hover:bg-purple-50'
+                                }`}
+                              >
+                                {useSmartInlineMerge ? '合併雙方（我前遠後）' : '兩段都保留（我前遠後）'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => selectHunkResolution(hunk, 'both_remote_first')}
+                                className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+                                  choice === 'both_remote_first'
+                                    ? 'bg-purple-600 text-white border-purple-600 shadow-xs'
+                                    : 'bg-white text-purple-700 border-purple-200 hover:bg-purple-50'
+                                }`}
+                              >
+                                {useSmartInlineMerge ? '合併雙方（遠前我後）' : '兩段都保留（遠前我後）'}
+                              </button>
+                            </>
+                          )
                         )}
                         <button
                           type="button"
@@ -1252,6 +1293,17 @@ export function ChapterConflictModal({
                           手動融合改寫
                         </button>
                       </div>
+
+                      {(choice === 'both_local_first' || choice === 'both_remote_first') && (
+                        <div className="rounded-lg border border-purple-200 bg-purple-50/60 p-3 space-y-1.5">
+                          <div className="text-[11px] font-bold text-purple-700">
+                            {useSmartInlineMerge
+                              ? '合併後段落預覽（已自動去除重複原文）'
+                              : '合併後段落預覽'}
+                          </div>
+                          {renderBlockList(resolveHunkBlocks(hunk, choice, customTexts), '（空段落）', 'neutral')}
+                        </div>
+                      )}
 
                       {choice === 'custom' && (
                         <div className="space-y-1.5 pt-1">
@@ -1317,26 +1369,7 @@ export function ChapterConflictModal({
                       ? 'border-l-4 border-blue-400 pl-3 bg-blue-50/30 py-1.5 rounded-r-lg'
                       : 'border-l-4 border-purple-400 pl-3 bg-purple-50/30 py-1.5 rounded-r-lg'
 
-                  let previewBlocks: TiptapNode[] = []
-                  if (hunk.kind === 'unchanged') {
-                    previewBlocks = hunk.localBlocks
-                  } else if (choice === 'remote') {
-                    previewBlocks = hunk.remoteBlocks
-                  } else if (choice === 'both_local_first') {
-                    previewBlocks = [...hunk.localBlocks, ...hunk.remoteBlocks]
-                  } else if (choice === 'both_remote_first') {
-                    previewBlocks = [...hunk.remoteBlocks, ...hunk.localBlocks]
-                  } else if (choice === 'custom') {
-                    const text = customTexts[hunk.id] ?? ''
-                    previewBlocks = text
-                      .replace(/\r\n/g, '\n')
-                      .split('\n')
-                      .map((line) =>
-                        line ? { type: 'paragraph', content: [{ type: 'text', text: line }] } : { type: 'paragraph' }
-                      )
-                  } else {
-                    previewBlocks = hunk.localBlocks
-                  }
+                  const previewBlocks = resolveHunkBlocks(hunk, choice, customTexts)
 
                   if (previewBlocks.length === 0) return null
 
@@ -1346,7 +1379,7 @@ export function ChapterConflictModal({
                         <div className="text-[11px] font-bold text-slate-400 mb-1">
                           {hunk.kind === 'conflict' && !choice
                             ? '⚠️ 待決衝突（暫顯示我的版本）'
-                            : `${hunk.kind === 'conflict' ? '衝突合併' : hunk.kind === 'remote_change' ? '遠端變動' : '我的變動'} · ${getResolutionLabel(choice)}`}
+                            : `${hunk.kind === 'conflict' ? '衝突合併' : hunk.kind === 'remote_change' ? '遠端變動' : '我的變動'} · ${getResolutionLabel(choice, hasSharedBaseForInlineMerge(hunk))}`}
                         </div>
                       )}
                       {renderBlockList(previewBlocks, '', 'neutral')}

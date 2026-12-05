@@ -188,6 +188,15 @@ export default function Editor({ novelId, chapterId, initialTitle, initialConten
         class: 'prose max-w-none focus:outline-none min-h-[55dvh] text-base [overflow-wrap:anywhere] md:min-h-[800px] md:text-[20px] leading-relaxed',
       },
     },
+    onCreate: ({ editor }) => {
+      // 將基準快照正規化為 Tiptap JSON，避免 DB 原始格式與 editor.getJSON() 產生假差異
+      if (!isDirtyRef.current) {
+        baseSnapshotRef.current = {
+          ...baseSnapshotRef.current,
+          content: editor.getJSON(),
+        }
+      }
+    },
     onTransaction: () => {
       forceUpdate()
     },
