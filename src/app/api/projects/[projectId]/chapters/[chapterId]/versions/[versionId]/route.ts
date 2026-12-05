@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { verifyProjectAccess } from '@/lib/auth-utils';
 import { PROJECT_ROLES } from '@/lib/roles';
 import prisma from '@/lib/prisma';
+import { nextMonotonicUpdatedAt } from '@/lib/optimistic-lock';
 
 // 定義 Next.js 動態路由的參數型態
 interface RouteParams {
@@ -50,7 +51,7 @@ export async function POST(request: Request, { params }: RouteParams) {
       prisma.project.findUnique({ where: { id: projectId }, select: { title: true, ownerId: true } }),
       prisma.user.findUnique({ where: { id: auth.userId }, select: { name: true } }),
       prisma.projectMember.findMany({ where: { projectId: projectId }, select: { userId: true } }),
-      prisma.chapter.findUnique({ where: { id: chapterId }, select: { title: true } })
+      prisma.chapter.findUnique({ where: { id: chapterId }, select: { title: true, updatedAt: true } })
     ]);
 
     const projectName = project?.title || '未知專案';
@@ -62,12 +63,15 @@ export async function POST(request: Request, { params }: RouteParams) {
       ? checkpoint.name 
       : (checkpoint.commitMsg || new Date(checkpoint.createdAt || Date.now()).toLocaleString());
 
+    const nextUpdatedAt = nextMonotonicUpdatedAt(currentChapter?.updatedAt ?? null);
+
     // 建立資料庫交易陣列
     const dbOperations: any[] = [
       prisma.chapter.update({
         where: { id: chapterId },
         data: {
           content: checkpoint.content || {},
+          updatedAt: nextUpdatedAt,
         }
       })
     ];
@@ -104,7 +108,8 @@ export async function POST(request: Request, { params }: RouteParams) {
     // 💡 貼心小提醒：這邊回傳的格式包含了 { content: ... }，正好與我們在主網頁寫的 setLatestRestoredContent(data.content) 完美契合！
     return NextResponse.json({
       message: '章節已成功還原至指定歷史版本',
-      content: updatedChapter.content
+      content: updatedChapter.content,
+      updatedAt: updatedChapter.updatedAt,
     }, { status: 200 });
 
   } catch (error) {

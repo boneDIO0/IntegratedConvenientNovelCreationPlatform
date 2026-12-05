@@ -3,6 +3,7 @@ import prisma from '@/lib/prisma';
 import { generateEmbedding, buildEmbeddingText } from '@/lib/embedding'; 
 import { verifyProjectAccess } from '@/lib/auth-utils';
 import { PROJECT_ROLES } from '@/lib/roles';
+import { buildRevisionMatch, nextMonotonicUpdatedAt, parseRevisionDate } from '@/lib/optimistic-lock';
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -33,10 +34,10 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
     const { id } = await params;
     const oldNote = await prisma.noteEntity.findUnique({
       where: { id },
-      select: { projectId: true, content: true, title: true }
+      select: { projectId: true, content: true, title: true, updatedAt: true, deletedAt: true }
     });
 
-    if (!oldNote) return NextResponse.json({ error: '找不到該筆記' }, { status: 404 });
+    if (!oldNote || oldNote.deletedAt) return NextResponse.json({ error: '找不到該筆記或已刪除' }, { status: 404 });
     
     const auth = await verifyProjectAccess(oldNote.projectId, [PROJECT_ROLES.OWNER, PROJECT_ROLES.EDITOR]);
     if (!auth.isAuthorized || !auth.userId) return NextResponse.json({ error: auth.error }, { status: auth.status });
@@ -48,7 +49,14 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
     });
 
     const body = await request.json();
-    const { id: _frontendId, name, category, saveVersion, versionName, ...restData } = body;
+    const { id: _frontendId, name, category, saveVersion, versionName, expectedUpdatedAt, ...restData } = body;
+
+    const hasExpectedRevision =
+      expectedUpdatedAt !== undefined && expectedUpdatedAt !== null && expectedUpdatedAt !== '';
+    const clientExpectedDate = hasExpectedRevision ? parseRevisionDate(expectedUpdatedAt) : null;
+    if (hasExpectedRevision && !clientExpectedDate) {
+      return NextResponse.json({ error: '無效的版本時間戳記 (expectedUpdatedAt)' }, { status: 400 });
+    }
 
     let pureFormFields = restData.content && typeof restData.content === 'object' ? restData.content : restData;
     const { versions: _fieldsIv, formType: _, ...cleanFormFields } = pureFormFields as any;
@@ -84,15 +92,30 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
     }
 
     const contentToSave = { ...finalContent, versions: currentVersions };
+    const revisionBaseline = clientExpectedDate ?? oldNote.updatedAt;
+    const updatedAt = nextMonotonicUpdatedAt(oldNote.updatedAt);
+    const previousRevision = buildRevisionMatch(revisionBaseline);
 
-    let updatedNote = await prisma.noteEntity.update({
-      where: { id },
+    const [savedNote] = await prisma.noteEntity.updateManyAndReturn({
+      where: { id, deletedAt: null, updatedAt: previousRevision },
       data: {
         title: name || oldNote.title,
-        content: JSON.parse(JSON.stringify(contentToSave)), 
-        updatedAt: new Date(),
+        content: JSON.parse(JSON.stringify(contentToSave)),
+        updatedAt,
       }
     });
+
+    if (!savedNote) {
+      return NextResponse.json(
+        {
+          error: '此筆記已被其他協作者或分頁更新或刪除。請先保留修改內容，重新載入後再儲存。',
+          code: 'VERSION_CONFLICT',
+        },
+        { status: 409 }
+      );
+    }
+
+    let updatedNote = savedNote;
 
     // RAG 向量化，讓 AI 能夠讀取大綱
     let vectorUpdated = false;
@@ -105,12 +128,16 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
           await prisma.$executeRaw`
             UPDATE "note_entities" 
             SET "embedding" = ${vectorJsonString}::vector
-            WHERE "id" = ${id}::uuid
+            WHERE "id" = ${id}::uuid AND "updated_at" = ${updatedAt} AND "deleted_at" IS NULL
           `;
           vectorUpdated = true;
         }
       } else {
-        await prisma.$executeRaw`UPDATE "note_entities" SET "embedding" = NULL WHERE "id" = ${id}::uuid`;
+        await prisma.$executeRaw`
+          UPDATE "note_entities"
+          SET "embedding" = NULL
+          WHERE "id" = ${id}::uuid AND "updated_at" = ${updatedAt} AND "deleted_at" IS NULL
+        `;
       }
       if (vectorUpdated) {
         const freshNote = await prisma.noteEntity.findUnique({ where: { id } });

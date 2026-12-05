@@ -14,6 +14,8 @@ type EditorUIContextType = {
   setVersions: React.Dispatch<React.SetStateAction<any[]>>;
   latestRestoredContent: any;
   setLatestRestoredContent: (content: any) => void;
+  latestRestoredUpdatedAt: string | null;
+  setLatestRestoredUpdatedAt: (updatedAt: string | null) => void;
   fetchVersions: (projectId: string, chapterId: string) => Promise<void>;
   isLoadingVersions: boolean;
 
@@ -41,6 +43,7 @@ export function EditorUIProvider({ children }: { children: React.ReactNode }) {
   // 版本管理的 React State
   const [versions, setVersions] = useState<any[]>([]);
   const [latestRestoredContent, setLatestRestoredContent] = useState<any>(null);
+  const [latestRestoredUpdatedAt, setLatestRestoredUpdatedAt] = useState<string | null>(null);
   const [isLoadingVersions, setIsLoadingVersions] = useState(false);
 
   // 預覽特定版本的 State
@@ -90,6 +93,8 @@ export function EditorUIProvider({ children }: { children: React.ReactNode }) {
       setVersions,
       latestRestoredContent,
       setLatestRestoredContent,
+      latestRestoredUpdatedAt,
+      setLatestRestoredUpdatedAt,
       fetchVersions,
       isLoadingVersions,
 

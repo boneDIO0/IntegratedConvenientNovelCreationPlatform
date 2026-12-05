@@ -3,6 +3,7 @@ import prisma from '@/lib/prisma';
 import { generateEmbedding, buildEmbeddingText } from '@/lib/embedding'; 
 import { verifyProjectAccess } from '@/lib/auth-utils';
 import { PROJECT_ROLES } from '@/lib/roles';
+import { buildRevisionMatch, nextMonotonicUpdatedAt, parseRevisionDate } from '@/lib/optimistic-lock';
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -89,8 +90,16 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
       saveVersion, 
       versionName, 
       versions: _bodyVersions,
+      expectedUpdatedAt,
       ...restData 
     } = body;
+
+    const hasExpectedRevision =
+      expectedUpdatedAt !== undefined && expectedUpdatedAt !== null && expectedUpdatedAt !== '';
+    const clientExpectedDate = hasExpectedRevision ? parseRevisionDate(expectedUpdatedAt) : null;
+    if (hasExpectedRevision && !clientExpectedDate) {
+      return NextResponse.json({ error: '無效的版本時間戳記 (expectedUpdatedAt)' }, { status: 400 });
+    }
 
     // 🌟 撈出真正的自訂屬性表單資料
     let pureFormFields: Record<string, any> = {};
@@ -181,12 +190,9 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
       versions: currentVersions
     };
 
-    const previousUpdatedAt = oldEntity.updatedAt;
-    const updatedAt = new Date(Math.max(Date.now(), (previousUpdatedAt?.getTime() ?? 0) + 1));
-    // PostgreSQL 新增項目的時間可能有微秒，Prisma 讀回的 Date 則只有毫秒。
-    const previousRevision = previousUpdatedAt
-      ? { gte: previousUpdatedAt, lt: new Date(previousUpdatedAt.getTime() + 1) }
-      : null;
+    const revisionBaseline = clientExpectedDate ?? oldEntity.updatedAt;
+    const updatedAt = nextMonotonicUpdatedAt(oldEntity.updatedAt);
+    const previousRevision = buildRevisionMatch(revisionBaseline);
     const [updatedEntity] = await prisma.settingEntity.updateManyAndReturn({
       where: { id, updatedAt: previousRevision, deletedAt: null },
       data: {
@@ -198,7 +204,10 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
 
     if (!updatedEntity) {
       return NextResponse.json(
-        { error: '此設定已被更新或刪除。請先保留此次編輯，再重新載入最新資料。' },
+        {
+          error: '此設定已被其他協作者或分頁更新或刪除。請先保留此次編輯，再重新載入最新資料。',
+          code: 'VERSION_CONFLICT',
+        },
         { status: 409 },
       );
     }

@@ -13,6 +13,7 @@ export default function ChapterEditorPage() {
     versions,
     setVersions,
     setLatestRestoredContent,
+    setLatestRestoredUpdatedAt,
     fetchVersions,
     isLoadingVersions,
     isEditable,
@@ -25,7 +26,7 @@ export default function ChapterEditorPage() {
   const novelId = (params?.novelId as string) || '';
   const chapterId = (params?.chapterId as string) || '';
 
-  const [initialData, setInitialData] = useState<{ title: string; content: any; status: string } | null>(null);
+  const [initialData, setInitialData] = useState<{ title: string; content: any; status: string; updatedAt: string | null } | null>(null);
   const [loading, setLoading] = useState(true);
 
   // 🌟 核心修正：只在 novelId 或 chapterId 實際改變時才發送請求，切斷所有函式參照依賴
@@ -47,7 +48,8 @@ export default function ChapterEditorPage() {
           setInitialData({
             title: chapter.title || '',
             content: isEmptyContent ? '<p>開始你的創作...</p>' : chapter.content,
-            status: chapter.status || 'DRAFT'
+            status: chapter.status || 'DRAFT',
+            updatedAt: chapter.updatedAt ? String(chapter.updatedAt) : null,
           });
           setLoading(false);
         }
@@ -78,6 +80,7 @@ export default function ChapterEditorPage() {
 
       if (res.ok) {
         const data = await res.json();
+        setLatestRestoredUpdatedAt(data.updatedAt ? String(data.updatedAt) : null);
         setLatestRestoredContent(data.content);
         setActiveOverlay('none');
         alert("章節內容已成功倒滾還原！");
@@ -133,6 +136,7 @@ export default function ChapterEditorPage() {
             chapterId={chapterId}
             initialTitle={initialData.title}
             initialContent={initialData.content}
+            initialUpdatedAt={initialData.updatedAt}
             isEditable={isEditable}
             initialStatus={initialData.status}
           />

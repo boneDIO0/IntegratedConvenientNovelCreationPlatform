@@ -218,7 +218,11 @@ export function NotesPanel({ projectId, isWidget = false, isEditable = true }: N
     
     const versionName = userInput.trim() !== "" ? userInput.trim() : null;
 
-    setSelectedNote(updatedNote);
+    const expectedUpdatedAt =
+      (selectedNote as { updatedAt?: string } | null)?.updatedAt ??
+      (updatedNote as { updatedAt?: string }).updatedAt ??
+      null;
+
     try {
       const res = await fetch(`/api/notes/${updatedNote.id}`, {
         method: 'PUT',
@@ -226,11 +230,15 @@ export function NotesPanel({ projectId, isWidget = false, isEditable = true }: N
         body: JSON.stringify({ 
           ...updatedNote, 
           saveVersion: true, 
-          versionName: versionName 
+          versionName: versionName,
+          expectedUpdatedAt,
         })
       });
 
-      if (!res.ok) throw new Error("儲存失敗");
+      if (!res.ok) {
+        const errorData = await res.json().catch(() => ({}));
+        throw new Error(errorData.error || "儲存失敗，請檢查網路狀態");
+      }
 
       const newlySavedNote = await res.json();
       const dbContent = newlySavedNote.content || {};
@@ -246,7 +254,7 @@ export function NotesPanel({ projectId, isWidget = false, isEditable = true }: N
       setHasChanges(false); // 儲存成功，清除髒狀態
     } catch (error) {
       console.error("儲存失敗", error);
-      alert("儲存失敗，請檢查網路狀態");
+      alert(error instanceof Error ? error.message : "儲存失敗，請檢查網路狀態");
     }
   };
 

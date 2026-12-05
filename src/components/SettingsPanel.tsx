@@ -380,7 +380,8 @@ export function SettingsPanel({ projectId, chapterId }: SettingsPanelProps) {
         body: JSON.stringify({ 
           ...consolidatedItem, 
           saveVersion: true, 
-          versionName: versionName 
+          versionName: versionName,
+          expectedUpdatedAt: (selectedItem as { updatedAt?: string } | null)?.updatedAt ?? null,
         })
       });
 
